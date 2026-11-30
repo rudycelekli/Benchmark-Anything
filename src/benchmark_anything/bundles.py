@@ -5,9 +5,12 @@ from __future__ import annotations
 import os
 import tempfile
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
+from filelock import FileLock
 from pydantic import Field
 
 from .contracts import (
@@ -69,6 +72,10 @@ def atomic_json(path: Path, value: object) -> None:
 
 def write_bundle(directory: Path, bundle: PublicBundle | PrivateBundle) -> None:
     directory.mkdir(mode=0o700, parents=True)
+    _write_bundle_files(directory, bundle)
+
+
+def _write_bundle_files(directory: Path, bundle: PublicBundle | PrivateBundle) -> None:
     atomic_json(directory / "bundle.json", bundle)
     atomic_json(
         directory / "manifest.json", Manifest(payload_sha256=digest(bundle), kind=bundle.kind)
@@ -138,20 +145,20 @@ def export(
     for case in cases:
         if not audit(case)["passed"]:
             raise ValueError(f"{case.task.id}: evaluator controls failed")
-    directory.mkdir(mode=0o700, parents=True)
     publishable = [task for task in public.tasks if task.split != "protected"]
-    if len(publishable) != len(public.tasks):
-        write_bundle(directory / "operator", public)
-        if publishable:
-            distribution = dict(Counter(task.family for task in publishable))
-            projection = PublicBundle(
-                suite=suite.model_copy(update={"task_distribution": distribution}),
-                tasks=publishable,
-            )
-            write_bundle(directory / "public", projection)
-    else:
-        write_bundle(directory / "public", public)
-    write_bundle(directory / "private", private)
+    with _staged_directory(directory) as staging:
+        if len(publishable) != len(public.tasks):
+            write_bundle(staging / "operator", public)
+            if publishable:
+                distribution = dict(Counter(task.family for task in publishable))
+                projection = PublicBundle(
+                    suite=suite.model_copy(update={"task_distribution": distribution}),
+                    tasks=publishable,
+                )
+                write_bundle(staging / "public", projection)
+        else:
+            write_bundle(staging / "public", public)
+        write_bundle(staging / "private", private)
     return public, private
 
 
@@ -169,5 +176,21 @@ def export_public(directory: Path, destination: Path) -> PublicBundle:
     assert isinstance(public, PublicBundle)
     if any(task.split == "protected" for task in public.tasks):
         raise ValueError("public export contains protected prompts")
-    write_bundle(destination, public)
+    with _staged_directory(destination) as staging:
+        _write_bundle_files(staging, public)
     return public
+
+
+@contextmanager
+def _staged_directory(destination: Path) -> Iterator[Path]:
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with FileLock(str(destination) + ".export.lock", timeout=0):
+        if destination.exists() or destination.is_symlink():
+            raise FileExistsError(f"bundle destination exists: {destination}")
+        with tempfile.TemporaryDirectory(
+            dir=destination.parent, prefix=".benchmark-export-"
+        ) as temp:
+            staging = Path(temp) / "bundle"
+            staging.mkdir(mode=0o700)
+            yield staging
+            staging.rename(destination)

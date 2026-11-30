@@ -12,3 +12,7 @@ Provide agents only the public task or a public export. The stdio server
 operator and private bundles, reviews and protected results in access-controlled storage.
 Use remote providers only with permission to disclose the selected inputs to that provider.
 Record the suite digest, adapter, split and run manifest before reporting comparisons.
+
+For an evaluator-owned run, use `--evidence` with a private SQLite path, then `replay` to reproduce
+verdicts. Use `audit-diversity` to screen overlap and `audit-oracle` with independently labeled
+candidate panels. Keep both audit reports and the SQLite file with the evaluator.

@@ -42,3 +42,53 @@ The runner saves atomic checkpoint records under a file lock. Repeating the same
 ## Scope of the first release
 
 The current verifier handles terminal text-state equivalence. The package has no command-running repository oracle, binary filesystem mode, arbitrary external evaluator plugin or automatic near-duplicate adjudication. The development generator creates parameterized candidates. Protected suites require independent design, rights review, leakage checks and an evidence-based promotion decision.
+
+## Freeze a multi-source suite
+
+Use `compose` with one or more authored workspaces, an explicit suite contract and an optional
+complete task-ID-to-split map. The suite's declared family counts must match the composed tasks.
+A source, template or rule group may occupy only one split. The public pilot stays in development.
+Reviews remain attached only to task digests that survive composition unchanged. Reviewers should
+label the frozen task version. Use `attach-reviews WORKSPACE --reviews REVIEWS.json --out NEW_WORKSPACE`
+to preserve the earlier workspace and add records. The review file is a list of objects conforming
+to `schema review`.
+
+```sh
+benchmark-anything compose --workspace repo-a --workspace workflow-b \
+  --suite contract.json --assignments splits.json --out frozen
+benchmark-anything attach-reviews frozen --reviews reviews.json --out reviewed
+```
+
+`audit-diversity` reports domain, family, split and split-pair coverage. Its deterministic lexical
+and structural screen suggests candidates for independent adjudication. The evaluator can tune the
+threshold and bound the screened pair and emitted finding counts. The report records unexamined
+pairs and omitted findings alongside exact input reuse. Treat the report as operator-only.
+
+## Audit a reviewer-labeled oracle panel
+
+Create the candidate panel from `schema candidate-panel`. Bind each record to the complete suite,
+public task and complete case digests. Preserve the labels, rationale and review protocol. Label
+candidate behavior before inspecting the oracle verdict, and retain evaluator and candidate author
+identities separately. `audit-oracle WORKSPACE --panel PANEL.json` reports false acceptance and
+rejection, critical misses, conclusive coverage and mutation results by role. Curated controls
+remain descriptive. The sampled-candidate section reports two-sided Wilson intervals and a one-sided exact false-acceptance upper bound for declared independent candidate sampling. An actual
+independent operator verifies identities, sampling and promotion.
+
+## Keep private submissions and replay them
+
+The optional `run --evidence FILE.sqlite` creates a private, protocol-bound attempt ledger. It
+records each completed dispatch before generating its JSON checkpoint verdict. If that checkpoint
+write is interrupted, the next invocation can regrade the stored submission. A failure before the
+ledger commit can still repeat a dispatch. Continue using the same two output paths and arguments.
+A checkpoint created without a ledger cannot retroactively acquire the original submissions.
+
+`replay WORKSPACE --run RUN.json --evidence FILE.sqlite` regrades the completed split and records
+matches or mismatches without invoking an adapter. Store the database and run separately from the
+public export. Both may contain private information. The operator controls custody and trusted
+digests. SQLite checksums detect inconsistency; they do not authenticate a malicious writer.
+
+For repeated trials, start fresh outputs and set distinct `--replicate` values under the same
+suite, budget and adapter configuration. `pass-at-k -k 2 RUN1.json RUN2.json` calculates the
+task-level combinatorial estimator with infrastructure outcomes counted separately. Track provider
+revision and sampling independence in the study protocol. Repeats increase attempt counts while
+task counts stay fixed.

@@ -230,6 +230,7 @@ class Run(Contract):
     seed: Annotated[int, Field(ge=0)]
     results: list[Result]
     budgets: dict[Slug, Limits] = Field(default_factory=dict)
+    replicate: Slug = "primary"
 
     @model_validator(mode="after")
     def unique_results(self) -> Run:

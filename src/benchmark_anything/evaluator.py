@@ -53,16 +53,18 @@ def judge(task: PublicTask, oracle: Oracle, attempt: Attempt) -> tuple[str, str]
     if state.keys() != oracle.expected.keys():
         return "fail", "final file inventory differs"
     for path, expected in oracle.expected.items():
-        try:
-            if path in oracle.json_paths:
-                matches = canonical(strict_json(state[path])) == canonical(strict_json(expected))
-            else:
-                matches = state[path] == expected
-        except (UnicodeError, ValueError, RecursionError):
-            matches = False
-        if not matches:
+        if not _same_content(state[path], expected, structural=path in oracle.json_paths):
             return "fail", "final file content differs"
     return "pass", "required final state verified"
+
+
+def _same_content(first: str, second: str, *, structural: bool) -> bool:
+    if not structural:
+        return first == second
+    try:
+        return canonical(strict_json(first)) == canonical(strict_json(second))
+    except (UnicodeError, ValueError, RecursionError):
+        return False
 
 
 def audit(case: BenchmarkCase) -> dict:
@@ -74,9 +76,14 @@ def audit(case: BenchmarkCase) -> dict:
     positive = {
         "witness": judge(task, private.oracle, Attempt(status="submitted", changes=witness))[0]
     }
+    skipped: list[str] = []
+    equivalent: list[str] = []
     for path in private.oracle.json_paths:
         alternate = dict(witness)
         alternate[path] = "\n " + expected[path] + "\n"
+        if len(canonical(alternate)) > task.limits.max_output_bytes:
+            skipped.append(f"json_format:{path}")
+            continue
         positive[f"json_format:{path}"] = judge(
             task, private.oracle, Attempt(status="submitted", changes=alternate)
         )[0]
@@ -90,7 +97,17 @@ def audit(case: BenchmarkCase) -> dict:
         partial = dict(witness)
         del partial[path]
         if partial or len(witness) > 1:
-            mutants[f"omitted_change:{path}"] = partial
+            name = f"omitted_change:{path}"
+            if (
+                path in task.inputs
+                and path in expected
+                and _same_content(
+                    task.inputs[path], expected[path], structural=path in private.oracle.json_paths
+                )
+            ):
+                equivalent.append(name)
+            else:
+                mutants[name] = partial
     for path, content in witness.items():
         if content is not None:
             mutants[f"wrong_content:{path}"] = {**witness, path: content + "\nINVALID"}
@@ -102,6 +119,8 @@ def audit(case: BenchmarkCase) -> dict:
         "task_id": task.id,
         "positive_controls": positive,
         "negative_controls": negative,
+        **({"equivalent_controls": equivalent} if equivalent else {}),
+        **({"skipped_budget_controls": skipped} if skipped else {}),
         "passed": all(status == "pass" for status in positive.values())
         and all(status != "pass" for status in negative.values()),
     }

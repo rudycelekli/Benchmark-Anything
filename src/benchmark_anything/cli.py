@@ -11,12 +11,13 @@ from datetime import date
 from pathlib import Path
 
 from filelock import Timeout
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from . import __version__
 from .adapters import Anthropic, DockerAgent, NoOp, OpenAI
 from .authoring import generate, git_snapshots, make_case, suite_for
 from .bundles import export, export_public, load_workspace, matching_cases, read_json
+from .composition import append_reviews, compose
 from .contracts import (
     Attempt,
     BenchmarkCase,
@@ -24,12 +25,16 @@ from .contracts import (
     PublicTask,
     Review,
     Run,
+    Split,
     Suite,
     canonical,
     digest,
 )
+from .diversity import audit_diversity
 from .evaluator import audit, judge
 from .governance import ReleaseEvidence
+from .ledger import replay
+from .repeated import pass_at_k
 from .reporting import compare, markdown, summarize
 from .runner import run
 
@@ -137,6 +142,36 @@ def _parser() -> argparse.ArgumentParser:
     verifier.add_argument("workspace", type=Path)
     verifier.add_argument("--task", required=True)
     verifier.add_argument("--proposal", required=True, type=Path)
+    composer = commands.add_parser("compose", help="freeze cases from existing workspaces")
+    composer.add_argument("--workspace", type=Path, action="append", required=True)
+    composer.add_argument("--suite", type=Path, required=True, help="suite contract JSON")
+    composer.add_argument("--assignments", type=Path, help="complete task ID to split mapping")
+    composer.add_argument("--out", type=Path, required=True)
+
+    reviewer = commands.add_parser(
+        "attach-reviews", help="append reviews in a new evaluator workspace"
+    )
+    reviewer.add_argument("workspace", type=Path)
+    reviewer.add_argument("--reviews", type=Path, required=True)
+    reviewer.add_argument("--out", type=Path, required=True)
+
+    diversity = commands.add_parser(
+        "audit-diversity", help="screen task overlap and split allocation"
+    )
+    diversity.add_argument("workspace", type=Path)
+    diversity.add_argument("--threshold", type=float, default=0.8)
+    diversity.add_argument("--max-pairs", type=int, default=20_000)
+    diversity.add_argument("--max-findings", type=int, default=200)
+
+    oracle = commands.add_parser("audit-oracle", help="audit a reviewer-labeled candidate panel")
+    oracle.add_argument("workspace", type=Path)
+    oracle.add_argument("--panel", type=Path, required=True)
+
+    reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
+    reproducibility.add_argument("workspace", type=Path)
+    reproducibility.add_argument("--run", type=Path, required=True)
+    reproducibility.add_argument("--evidence", type=Path, required=True)
+
     exporter = commands.choices["export"]
     exporter.add_argument("--out", type=Path, required=True)
 
@@ -156,6 +191,8 @@ def _parser() -> argparse.ArgumentParser:
         help="authorize sending this split's task inputs to the provider",
     )
     runner.add_argument("--out", type=Path, required=True)
+    runner.add_argument("--evidence", type=Path, help="private SQLite proposal ledger")
+    runner.add_argument("--replicate", default="primary", help="replicate identifier")
 
     reporter = commands.add_parser("report")
     reporter.add_argument("run", type=Path)
@@ -167,12 +204,17 @@ def _parser() -> argparse.ArgumentParser:
     comparison.add_argument("--resamples", type=int, default=2000)
     comparison.add_argument("--seed", type=int, default=0)
 
+    repetition = commands.add_parser("pass-at-k", help="estimate pass@k from replicate runs")
+    repetition.add_argument("runs", type=Path, nargs="+")
+    repetition.add_argument("-k", type=int, required=True)
+
     decision = commands.add_parser("decision", help="aggregate independent criterion evidence")
     decision.add_argument("evidence", type=Path)
 
     schema = commands.add_parser("schema")
     schema.add_argument(
-        "object", choices=["suite", "task", "case", "run", "review", "release-evidence"]
+        "object",
+        choices=["suite", "task", "case", "run", "review", "release-evidence", "candidate-panel"],
     )
     return parser
 
@@ -239,6 +281,45 @@ def main(argv: list[str] | None = None) -> int:
                     "evidence_sha256": digest([digest(case.task), digest(attempt), status]),
                 }
             )
+        elif args.command == "compose":
+            suite = Suite.model_validate(read_json(args.suite))
+            assignments = None
+            if args.assignments:
+                assignments = TypeAdapter(dict[str, Split]).validate_python(
+                    read_json(args.assignments), strict=True
+                )
+            _emit({"suite_sha256": compose(args.workspace, args.out, suite, assignments)})
+        elif args.command == "attach-reviews":
+            reviews = TypeAdapter(list[Review]).validate_python(read_json(args.reviews))
+            _emit(
+                {
+                    "suite_sha256": append_reviews(args.workspace, args.out, reviews),
+                    "reviews_appended": len(reviews),
+                }
+            )
+        elif args.command == "audit-diversity":
+            public, private = load_workspace(args.workspace)
+            _emit(
+                audit_diversity(
+                    public,
+                    private,
+                    threshold=args.threshold,
+                    max_pairs=args.max_pairs,
+                    max_findings=args.max_findings,
+                )
+            )
+        elif args.command == "audit-oracle":
+            from .oracle_study import CandidatePanel, audit_study
+
+            public, private = load_workspace(args.workspace)
+            panel = CandidatePanel.model_validate(read_json(args.panel))
+            _emit(audit_study(public, private, panel))
+        elif args.command == "replay":
+            public, private = load_workspace(args.workspace)
+            run_record = Run.model_validate(read_json(args.run))
+            result = replay(public, private, run_record, args.evidence)
+            _emit(result)
+            return 1 if result["mismatches"] else 0
         elif args.command == "export":
             bundle = export_public(args.workspace, args.out)
             _emit({"out": str(args.out), "exported": len(bundle.tasks), "sha256": digest(bundle)})
@@ -246,7 +327,13 @@ def main(argv: list[str] | None = None) -> int:
             public, private = load_workspace(args.workspace)
             if args.command == "run":
                 completed = run(
-                    public, private, _adapter(args, parser), split=args.split, checkpoint=args.out
+                    public,
+                    private,
+                    _adapter(args, parser),
+                    split=args.split,
+                    checkpoint=args.out,
+                    evidence=args.evidence,
+                    replicate=args.replicate,
                 )
                 _emit(summarize(completed))
             else:
@@ -272,6 +359,9 @@ def main(argv: list[str] | None = None) -> int:
             baseline = Run.model_validate(read_json(args.baseline))
             candidate = Run.model_validate(read_json(args.candidate))
             _emit(compare(baseline, candidate, resamples=args.resamples, seed=args.seed))
+        elif args.command == "pass-at-k":
+            runs = [Run.model_validate(read_json(path)) for path in args.runs]
+            _emit(pass_at_k(runs, k=args.k))
         elif args.command == "decision":
             _emit(ReleaseEvidence.model_validate(read_json(args.evidence)).decision())
         elif args.command == "schema":
@@ -283,6 +373,10 @@ def main(argv: list[str] | None = None) -> int:
                 "review": Review,
                 "release-evidence": ReleaseEvidence,
             }
+            if args.object == "candidate-panel":
+                from .oracle_study import CandidatePanel
+
+                models["candidate-panel"] = CandidatePanel
             _emit(models[args.object].model_json_schema())
         return 0
     except ValidationError as error:
