@@ -1,0 +1,77 @@
+# BenchmarkAnything
+
+BenchmarkAnything turns an authorized change into a versioned evaluation task. Agents receive instructions and an initial file tree. An evaluator applies the proposed changes and checks the entire final state, including files the agent was supposed to preserve. Witnesses and oracles stay with the evaluator.
+
+**Engineering preview · v0.1.0.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
+
+## Install and run
+
+With Python 3.11 or newer, from this source tree:
+
+```sh
+python -m pip install .
+benchmark-anything generate --out demo/suite --seed 42 --per-family 20
+benchmark-anything validate demo/suite
+benchmark-anything audit demo/suite
+benchmark-anything run demo/suite --adapter noop --out runs/noop.json
+benchmark-anything report runs/noop.json
+benchmark-anything export demo/suite --out demo/public-export
+```
+
+This creates 100 synthetic development candidates across five rule families. The no-op baseline should achieve 0/100 on this fixture suite. For the task-specific Python reference agent, use an approved, already-local Python container image pinned by repository digest. The agent reads the public task from stdin and returns one proposal on stdout.
+
+```sh
+benchmark-anything run demo/suite --adapter docker \
+  --image "python@sha256:$PYTHON_IMAGE_DIGEST" \
+  --agent-arg=python --agent-arg=-c --agent-arg="$(cat examples/pilot_agent.py)" \
+  --out runs/python-agent.json
+benchmark-anything compare runs/noop.json runs/python-agent.json
+```
+
+The included agent is specific to the five pilot templates. See the [protocol and operator guide](docs/protocol.md) for image prerequisites, remote provider behavior, checkpoints and holdout custody.
+
+## Author a task from a workflow or Git
+
+```sh
+benchmark-anything author --fixture examples/workflow-capture.json --out demo/workflow
+
+benchmark-anything author --repository /path/to/authorized-repo \
+  --before FIRST_COMMIT --after SECOND_COMMIT --path config.json --json-path config.json \
+  --id update-config --family config-change --prompt 'Set the server port to 8443.' \
+  --source 'example-configuration-repo' --license MIT \
+  --permitted-use 'Approved evaluation use' --known-exposure 'Public repository' \
+  --out demo/git
+```
+
+Git authoring reads the selected regular UTF-8 blobs at the resolved commits. The task author defines the construct, determines whether the selected files capture all relevant effects, and independently reviews the expected state before promotion.
+
+## SDK and MCP
+
+```python
+from pathlib import Path
+
+from benchmark_anything.adapters import NoOp
+from benchmark_anything.authoring import generate
+from benchmark_anything.bundles import export
+from benchmark_anything.reporting import summarize
+from benchmark_anything.runner import run
+
+suite, cases = generate(seed=42)
+public, private = export(Path("sdk-suite"), suite, cases)
+summary = summarize(run(public, private, NoOp()))
+print(summary["metrics"])
+```
+
+Install the optional MCP extra with `python -m pip install '.[mcp]'`, then launch
+`python -m benchmark_anything.mcp demo/public-export` over stdio. The server exposes suite metadata, task IDs and public task inputs. It refuses an export containing protected tasks. See the [agent skill](skills/benchmark-anything/SKILL.md).
+
+## Development
+
+```sh
+uv sync --locked --extra dev --extra mcp
+uv run --locked --extra dev --extra mcp pytest -q
+uv run --locked --extra dev ruff check src tests examples
+uv build
+```
+
+The source and original fixtures are MIT licensed. Each imported task carries its own source license and permitted use.

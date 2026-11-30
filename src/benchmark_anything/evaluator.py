@@ -1,0 +1,107 @@
+"""Independent, declarative evaluator for the text-tree task contract."""
+
+from __future__ import annotations
+
+from .contracts import (
+    Attempt,
+    BenchmarkCase,
+    Oracle,
+    PublicTask,
+    canonical,
+    digest,
+    strict_json,
+    validate_tree,
+)
+
+
+def commitment(value: object, salt: str) -> str:
+    return digest([salt, value.model_dump(mode="json")])
+
+
+def bind(case: BenchmarkCase) -> None:
+    task, private = case.task, case.private
+    if task.id != private.task_id:
+        raise ValueError("public and private task IDs differ")
+    if task.oracle_ref != commitment(private.oracle, private.oracle_salt):
+        raise ValueError(f"{task.id}: oracle commitment mismatch")
+    if task.witness_ref != commitment(private.witness, private.witness_salt):
+        raise ValueError(f"{task.id}: witness commitment mismatch")
+
+
+def judge(task: PublicTask, oracle: Oracle, attempt: Attempt) -> tuple[str, str]:
+    if attempt.status != "submitted":
+        return attempt.status, attempt.detail
+    if attempt.output_tokens is not None and attempt.output_tokens > task.limits.max_tokens:
+        return "invalid_submission", "token budget exceeded"
+    try:
+        if len(canonical(attempt.changes)) > task.limits.max_output_bytes:
+            return "invalid_submission", "output budget exceeded"
+        validate_tree(attempt.changes)
+        state = dict(task.inputs)
+        for path, content in attempt.changes.items():
+            if content is None:
+                if "delete" not in task.permitted_actions or path not in state:
+                    return "invalid_submission", "delete was not permitted"
+                del state[path]
+            elif "write" not in task.permitted_actions:
+                return "invalid_submission", "write was not permitted"
+            else:
+                state[path] = content
+        validate_tree(state)
+    except (UnicodeError, ValueError, RecursionError):
+        return "invalid_submission", "invalid file map"
+    if state.keys() != oracle.expected.keys():
+        return "fail", "final file inventory differs"
+    for path, expected in oracle.expected.items():
+        try:
+            if path in oracle.json_paths:
+                matches = canonical(strict_json(state[path])) == canonical(strict_json(expected))
+            else:
+                matches = state[path] == expected
+        except (UnicodeError, ValueError, RecursionError):
+            matches = False
+        if not matches:
+            return "fail", "final file content differs"
+    return "pass", "required final state verified"
+
+
+def audit(case: BenchmarkCase) -> dict:
+    """Run constructed controls. Human adjudication is a separate evidence source."""
+    bind(case)
+    task, private = case.task, case.private
+    expected = private.oracle.expected
+    witness = private.witness.changes
+    positive = {
+        "witness": judge(task, private.oracle, Attempt(status="submitted", changes=witness))[0]
+    }
+    for path in private.oracle.json_paths:
+        alternate = dict(witness)
+        alternate[path] = "\n " + expected[path] + "\n"
+        positive[f"json_format:{path}"] = judge(
+            task, private.oracle, Attempt(status="submitted", changes=alternate)
+        )[0]
+    mutants = {"no_op": {}, "extra_file": dict(witness), "invalid_path": dict(witness)}
+    extra = "unexpected.txt"
+    while extra in expected or extra in task.inputs:
+        extra = "_" + extra
+    mutants["extra_file"][extra] = "unexpected"
+    mutants["invalid_path"]["../outside.txt"] = "unexpected"
+    for path in witness:
+        partial = dict(witness)
+        del partial[path]
+        if partial or len(witness) > 1:
+            mutants[f"omitted_change:{path}"] = partial
+    for path, content in witness.items():
+        if content is not None:
+            mutants[f"wrong_content:{path}"] = {**witness, path: content + "\nINVALID"}
+    negative = {
+        name: judge(task, private.oracle, Attempt(status="submitted", changes=changes))[0]
+        for name, changes in mutants.items()
+    }
+    return {
+        "task_id": task.id,
+        "positive_controls": positive,
+        "negative_controls": negative,
+        "passed": all(status == "pass" for status in positive.values())
+        and all(status != "pass" for status in negative.values()),
+    }

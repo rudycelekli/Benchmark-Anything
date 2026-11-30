@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "benchmark-anything"
+version = "0.1.0"
+description = "Engineer reproducible benchmark tasks and independently audit their evaluators."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["pydantic>=2.11,<3", "filelock>=3.16,<4"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.12,<2"]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[project.scripts]
+benchmark-anything = "benchmark_anything.cli:main"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/docs", "/tests", "/examples", "/skills", "/README.md", "/LICENSE", "/pyproject.toml", "/uv.lock"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/benchmark_anything"]
+
+[tool.ruff]
+line-length = 100

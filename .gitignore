@@ -1,0 +1,12 @@
+/BenchmarkAnything_Success_Criteria.docx
+/.firecrawl/
+/.venv/
+/build/
+/dist/
+/runs/
+/demo/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.DS_Store

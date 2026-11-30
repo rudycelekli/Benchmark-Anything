@@ -1,0 +1,44 @@
+# Benchmark protocol and operator guide
+
+## Contract
+
+A suite declares its construct, population, scope, family counts, split policy, allowed tools, scoring rule, oracle version, provenance, limitations, metric, stopping rule and seed. Each task declares its prompt, domain, family, split, initial UTF-8 files, actions and resource limits. Generate current JSON Schemas with `benchmark-anything schema suite`, `schema task`, `schema run`, `schema review` or `schema release-evidence`. The CLI validates paths, cross-file invariants, group allocations and checksums beyond what JSON Schema captures.
+
+The text-tree adapter protocol sends one JSON task on stdin and expects one JSON object of the form:
+
+```json
+{"changes":{"archive/batch.txt":"full text\n","intake/batch.txt":null}}
+```
+
+Strings replace whole files and null deletes an existing file when deletion is allowed. The evaluator applies the proposal to a fresh copy of the input map. It checks the final path inventory, byte-equivalent text (UTF-8) and JSON structure on declared JSON paths. JSON ignores whitespace and key order. Array order and integer versus fractional representations are significant. The evaluator rejects duplicate keys, traversal paths, ambiguous case-insensitive paths, conflicting paths and oversized payloads. It does not execute repository files or submitted text.
+
+The private expected state and witness use separate SHA-256 commitments with private salts for authored cases. Synthetic demonstration salts are reproducible and intentionally public. Commitments and checksums detect inconsistencies against known digests. The operator must obtain the authoritative digest through a trusted channel.
+
+## Author, audit and release
+
+1. Obtain rights and select a source. Capture the initial state and required final state. Express behavior in the prompt and list the files that must be preserved.
+2. Use the CLI to create a development draft. SDK authors can use `make_case` with a separate witness and private author key, then `suite_for` and `export`. Keep the key secret. Assign group identifiers that describe the actual source, template and rule families.
+3. Run the evaluator controls. Audit uses the witness, a JSON formatting variant where applicable, missing changes, wrong content, unexpected output, a no-op and an invalid path. These are constructed probes. Independent candidate labeling and mutant adjudication remain necessary for scientific acceptance.
+4. Freeze the suite digest. Collect `Review` records against the exact public task digest. Use independent reviewer identities and retain raw labels, rights records, split-generation records and protected results in controlled storage. The protected runner requires a favorable review from an identity distinct from the oracle and witness authors. Operators authenticate reviewers and adjudicate their evidence.
+5. Build a criterion record using `schema release-evidence`. Record the preregistered mandatory criteria, thresholds, decisions, measurement, reviewer and artifact locator. Run `benchmark-anything decision evidence.json` to aggregate recorded decisions. Missing criteria stay inconclusive. The command trusts the supplied records and cannot independently verify thresholds or identities.
+
+A workspace has `public/` for shareable development and regression tasks, `private/` for evaluator data and reviews, and `operator/` when the complete task inventory includes protected prompts. The SDK and evaluator use both operator and private inputs. A protected-only suite has no public task export. Use `export` to copy only the public projection. Review prompt and provenance fields for disclosure rights before sharing. Do not copy the whole workspace into an agent directory.
+
+An evaluator can score a proposal from an external producer with `benchmark-anything verify
+WORKSPACE --task TASK_ID --proposal PROPOSAL.json`. The command is an operator interface. Its
+workspace contains the private contract, and even a pass/fail result can reveal information about a
+protected task through repeated queries.
+
+## Runners
+
+- **No-op** submits an empty change set.
+- **Docker** accepts an already-local digest-pinned image on a local Unix Docker engine. It starts a fresh non-root container without host mounts, network access, elevated capabilities or inherited host secrets. The root filesystem is read-only. It enforces PID, CPU, memory, wall-time and output limits. Use an approved image and dedicated executor for adversarial content. Kernel/runtime isolation and protection against escapes require separate qualification.
+- **OpenAI** uses Chat Completions JSON mode for compatible model IDs. **Anthropic** uses Messages with a JSON output instruction. The CLI requires `--authorize-provider`, an explicit model and its credential environment variable. The SDK constructors give programmatic access and callers authorize disclosures before calling them. Only task fields cross the boundary. Provider service limits, retention and billing follow the selected account configuration. [OpenAI API](https://developers.openai.com/api/reference/resources/chat), [Anthropic API](https://platform.claude.com/docs/en/api/messages/create).
+
+The runner saves atomic checkpoint records under a file lock. Repeating the same command skips recorded tasks. Use a new output file for a new attempt or to rerun an infrastructure failure. A controller killed after an adapter call but before its result checkpoint may repeat that call on restart. Use pinned inputs, credentials and configuration under a dedicated evaluator identity. Checkpoint files are operator-controlled evidence and are not signed by the runtime.
+
+`validate` and `audit` exit 1 for failing controls. Contract/configuration, missing files and command errors exit 2. A completed `run` exits 0 and emits structured outcomes even when tasks fail. `report` emits JSON or Markdown. `compare` requires a compatible protocol and matching complete task sets, reports pass@1 and explicit infrastructure exclusions, and computes paired family-cluster uncertainty when the data supports it. It leaves an interval unavailable for incomplete or degenerate samples.
+
+## Scope of the first release
+
+The current verifier handles terminal text-state equivalence. The package has no command-running repository oracle, binary filesystem mode, arbitrary external evaluator plugin or automatic near-duplicate adjudication. The development generator creates parameterized candidates. Protected suites require independent design, rights review, leakage checks and an evidence-based promotion decision.

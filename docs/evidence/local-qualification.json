@@ -1,0 +1,79 @@
+{
+  "elapsed_seconds": 3.968,
+  "environment": {
+    "filelock": "3.32.7",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "pydantic": "2.14.4",
+    "python": "3.12.11"
+  },
+  "limitations": [
+    "The producer wrote the fixtures and witnesses. No independent reviewer adjudicated them.",
+    "Adapter failures were injected at the typed adapter boundary. No live provider or container was exercised.",
+    "Controller interruptions were injected before dispatch and were tracked separately from requested trials.",
+    "Timing includes fixture generation, audited exports, child processes and checkpoint writes. No monetary cost was measured."
+  ],
+  "oracle_controls": {
+    "control_results_digest": "4a2be3408d1be2f4f38a91050a151591d251a1a6cf11f12555b677e2e68ad20b",
+    "negative_outcomes": {
+      "fail": 114,
+      "invalid_submission": 30
+    },
+    "positive_outcomes": {
+      "pass": 54
+    },
+    "tasks": 30
+  },
+  "package_version": "0.1.0",
+  "report_version": "1",
+  "runner": {
+    "checkpoints": [
+      {
+        "completed_checkpoint_rerun_calls": 0,
+        "duplicate_adapter_calls": 0,
+        "persisted_at_interruption": 173,
+        "resumed_attempts": 327,
+        "suite_digest": "104110c9fc7bcd67d08255f6f2570fe138bca96f8fec9b88e54c872c6a9a7688",
+        "verdict_digest": "383880e78198836c4b46eb60878855896f8b27a29d08cbe5a5bb3c54b88e9b2e"
+      },
+      {
+        "completed_checkpoint_rerun_calls": 0,
+        "duplicate_adapter_calls": 0,
+        "persisted_at_interruption": 173,
+        "resumed_attempts": 327,
+        "suite_digest": "0a4be36ee8ac99e659223da8129f2ca82221b9a07a7b6928728efdad724ed50f",
+        "verdict_digest": "47bf76bec5808fd8529e852c4092af332d8b629e6537157e397598d2de67a799"
+      }
+    ],
+    "controller_interruptions": 2,
+    "outcome_counts": {
+      "agent_error": 100,
+      "fail": 200,
+      "infrastructure_error": 300,
+      "invalid_submission": 200,
+      "pass": 100,
+      "timeout": 100
+    },
+    "scenario_counts": {
+      "adapter-exception": 100,
+      "agent-crash": 100,
+      "agent-timeout": 100,
+      "extra-file": 100,
+      "incorrect-response-type": 100,
+      "missing-proposal": 100,
+      "no-op": 100,
+      "outside-path": 100,
+      "provider-unavailable": 100,
+      "witness": 100
+    },
+    "structured_results": 1000
+  },
+  "scope": "Local synthetic development fixtures with controlled adapter scenarios.",
+  "seed": 20261130,
+  "witness_replay": {
+    "fresh_interpreters": 10,
+    "passes": 30,
+    "tasks": 30,
+    "total_verdicts": 300,
+    "verdict_digest": "84aeeef5fb4f76821f89ef3117cea91efa441543e79a9400d066194ec83f9a4a"
+  }
+}
