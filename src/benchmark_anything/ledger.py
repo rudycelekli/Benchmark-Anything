@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from stat import S_ISREG
 from typing import Annotated
 
 from pydantic import Field
@@ -51,6 +52,13 @@ class EvidenceLedger:
     @classmethod
     @contextmanager
     def open(cls, path: Path, run: Run, *, readonly: bool = False) -> Iterator[EvidenceLedger]:
+        try:
+            existing = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not S_ISREG(existing.st_mode):
+                raise ValueError("evidence ledger path must be a regular file")
         protocol = digest(run.model_dump(mode="json", exclude={"results"}))
         database = None
         try:
