@@ -46,7 +46,7 @@ jobs:
         run: |
           python -m pip install uv==0.11.7
           uv build
-          uv tool run --from twine==6.2.0 twine check --strict dist/*
+          uv tool run --from twine==7.0.0 twine check --strict dist/*
           uv venv "$RUNNER_TEMP/alpha-smoke"
           uv pip install --python "$RUNNER_TEMP/alpha-smoke/bin/python" dist/*.whl
           "$RUNNER_TEMP/alpha-smoke/bin/benchmark-anything" demo --format json > "$RUNNER_TEMP/demo.json"
