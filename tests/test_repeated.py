@@ -45,3 +45,14 @@ def test_replicate_refuses_shared_identity_changed_protocol_and_partial_runs():
     partial = baseline.model_copy(update={"replicate": "second", "results": baseline.results[1:]})
     with pytest.raises(ValueError, match="complete"):
         pass_at_k([baseline, partial], k=1)
+
+
+def test_any_attempt_and_all_attempts_measure_different_things():
+    baseline = _base()
+    runs = [baseline.model_copy(deep=True, update={"replicate": f"rep-{i}"}) for i in range(3)]
+    runs[0].results[0].status = runs[1].results[0].status = "pass"
+    result = pass_at_k(runs, k=2)
+    first = next(item for item in result["tasks"] if item["task_id"] == baseline.results[0].task_id)
+    assert first["pass_at_k"] == 1
+    assert first["pass_all_k"] == pytest.approx(1 / 3)
+    assert result["pass_all_k"] == pytest.approx(1 / 15)

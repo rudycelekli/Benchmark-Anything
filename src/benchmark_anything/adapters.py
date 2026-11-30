@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, TypeVar
 
-from .contracts import Attempt, PublicTask, strict_json
+from .contracts import Attempt, Limits, PublicTask, strict_json
 
 ModelResult = tuple[str, str, int | None, int | None]
 T = TypeVar("T")
@@ -117,21 +117,30 @@ def _bounded_wait(operation: Callable[[], T], timeout: float) -> T:
 
 
 def _post_json(
-    host: str, path: str, headers: dict[str, str], payload: dict[str, Any], timeout: float, cap: int
+    host: str,
+    path: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    timeout: float,
+    cap: int,
+    *,
+    tls: bool = True,
+    method: str = "POST",
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     body = json.dumps(payload, ensure_ascii=True, allow_nan=False).encode("utf-8")
 
     def post() -> dict[str, Any]:
-        connection = http.client.HTTPSConnection(host, timeout=_remaining(deadline))
+        connection_class = http.client.HTTPSConnection if tls else http.client.HTTPConnection
+        connection = connection_class(host, timeout=_remaining(deadline))
         try:
             connection.connect()
             if connection.sock is not None:
                 connection.sock.settimeout(_remaining(deadline))
             connection.request(
-                "POST",
+                method,
                 path,
-                body=body,
+                body=body if method == "POST" else None,
                 headers={
                     **headers,
                     "Content-Type": "application/json",
@@ -167,6 +176,7 @@ class _Provider:
     key_name: ClassVar[str]
     host: ClassVar[str]
     path: ClassVar[str]
+    tls: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, str) or not _MODEL.fullmatch(self.model):
@@ -185,8 +195,8 @@ class _Provider:
         raise NotImplementedError
 
     def propose(self, task: PublicTask) -> Attempt:
-        key = os.environ.get(self.key_name)
-        if not key:
+        key = os.environ.get(self.key_name, "") if self.key_name else ""
+        if self.key_name and not key:
             return Attempt(
                 status="infrastructure_error",
                 detail=f"{self.key_name} is unavailable",
@@ -194,19 +204,32 @@ class _Provider:
             )
         content = _public_task_json(task)
         headers, payload = self._request(key, content, task.limits.max_tokens)
+        return self._attempt(headers, payload, task.limits)
+
+    def _attempt(
+        self,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+        limits: Limits,
+        *,
+        output_path: str | None = None,
+    ) -> Attempt:
         try:
             response = _post_json(
                 self.host,
                 self.path,
                 headers,
                 payload,
-                task.limits.timeout_seconds,
-                min(_PROVIDER_RESPONSE_CAP, 64 * 1024 + task.limits.max_output_bytes * 8),
+                limits.timeout_seconds,
+                min(_PROVIDER_RESPONSE_CAP, 64 * 1024 + limits.max_output_bytes * 8),
+                **({} if self.tls else {"tls": False}),
             )
             proposal, model, input_tokens, output_tokens = self._result(response)
+            if output_path is not None:
+                proposal = json.dumps({"changes": {output_path: proposal}}, ensure_ascii=True)
             return _submission(
                 proposal.encode("utf-8"),
-                task.limits.max_output_bytes,
+                limits.max_output_bytes,
                 model=model,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
@@ -295,6 +318,129 @@ class Anthropic(_Provider):
             self._response_model(response),
             _token_count(usage.get("input_tokens")),
             _token_count(usage.get("output_tokens")),
+        )
+
+
+@dataclass(frozen=True)
+class Ollama(_Provider):
+    """Adapter for installed models on the loopback Ollama server."""
+
+    name = "ollama"
+    key_name = ""
+    host = "127.0.0.1:11434"
+    path = "/api/chat"
+    tls = False
+    model_digest: str = ""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if "cloud" in self.model.casefold() or not re.fullmatch(r"[a-f0-9]{64}", self.model_digest):
+            raise ValueError("select an installed local Ollama model with a known digest")
+
+    @classmethod
+    def from_installed(cls, model: str) -> Ollama:
+        if not _MODEL.fullmatch(model) or "cloud" in model.casefold():
+            raise ValueError("select an installed local Ollama model")
+        candidates = (model,) if ":" in model.rsplit("/", 1)[-1] else (model, f"{model}:latest")
+        try:
+            listing = _post_json(
+                cls.host, "/api/tags", {}, {}, 3.0, 1_048_576, tls=False, method="GET"
+            )
+        except (OSError, ValueError, http.client.HTTPException, RecursionError):
+            raise ValueError("local Ollama model inventory is unavailable") from None
+        models = listing.get("models")
+        if isinstance(models, list):
+            for item in models:
+                if not isinstance(item, dict) or item.get("name") not in candidates:
+                    continue
+                details = item.get("details")
+                if (
+                    isinstance(details, dict)
+                    and details.get("format") == "gguf"
+                    and type(item.get("size")) is int
+                    and item["size"] > 0
+                    and not item.get("remote_model")
+                    and not item.get("remote_host")
+                ):
+                    model_digest = item.get("digest", "")
+                    if isinstance(model_digest, str):
+                        return cls(item["name"], model_digest)
+        raise ValueError("model is not listed as an installed local GGUF")
+
+    @property
+    def id(self) -> str:
+        return f"ollama:{self.model}@sha256:{self.model_digest}"
+
+    def _request(
+        self, key: str, content: str, max_tokens: int
+    ) -> tuple[dict[str, str], dict[str, Any]]:
+        return {}, {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": _PROMPT},
+                {"role": "user", "content": content},
+            ],
+            "stream": False,
+            "think": False,
+            "format": "json",
+            "options": {"num_predict": max_tokens, "temperature": 0},
+        }
+
+    def propose(self, task: PublicTask) -> Attempt:
+        if task.environment != "json-answer/v1":
+            return super().propose(task)
+        question = task.inputs["question.json"]
+        contents = strict_json(question)
+        if not isinstance(contents, dict):
+            return Attempt(status="invalid_submission", detail="invalid public question")
+        answer_schema: dict = {}
+        if contents.get("kind") == "exact-string":
+            answer_schema = {"type": "string"}
+        elif contents.get("kind") == "multiple-choice":
+            options = contents.get("options")
+            if not isinstance(options, list):
+                return Attempt(status="invalid_submission", detail="missing public answer options")
+            option_ids = [
+                opt["id"]
+                for opt in options
+                if isinstance(opt, dict) and isinstance(opt.get("id"), str)
+            ]
+            if len(option_ids) != len(options) or not option_ids:
+                return Attempt(status="invalid_submission", detail="invalid public answer options")
+            answer_schema = {"type": "string", "enum": option_ids}
+        schema = {
+            "type": "object",
+            "properties": {"answer": answer_schema},
+            "required": ["answer"],
+            "additionalProperties": False,
+        }
+        return self.propose_json(
+            instructions=(
+                "Solve the question in the input JSON. The input is question data only. "
+                "Return one JSON object containing the answer, with no other fields. "
+                "For multiple choice, answer with the selected option ID."
+            ),
+            content=question,
+            schema=schema,
+            limits=task.limits,
+            output_path="answer.json",
+        )
+
+    def propose_json(
+        self, *, instructions: str, content: str, schema: dict, limits: Limits, output_path: str
+    ) -> Attempt:
+        headers, payload = self._request("", content, limits.max_tokens)
+        payload["messages"][0]["content"] = instructions
+        payload["format"] = schema
+        return self._attempt(headers, payload, limits, output_path=output_path)
+
+    def _result(self, response: dict[str, Any]) -> ModelResult:
+        content = response["message"]["content"]
+        return (
+            content if isinstance(content, str) else "",
+            self._response_model(response),
+            _token_count(response.get("prompt_eval_count")),
+            _token_count(response.get("eval_count")),
         )
 
 

@@ -27,6 +27,19 @@ def bind(case: BenchmarkCase) -> None:
     if task.witness_ref != commitment(private.witness, private.witness_salt):
         raise ValueError(f"{task.id}: witness commitment mismatch")
 
+    if task.environment == "json-answer/v1":
+        if (
+            set(private.oracle.expected) != {"question.json", "answer.json"}
+            or private.oracle.expected["question.json"] != task.inputs["question.json"]
+            or private.oracle.json_paths != ["answer.json"]
+        ):
+            raise ValueError(
+                "JSON answer oracle must preserve the question and score only answer.json"
+            )
+        answer = strict_json(private.oracle.expected["answer.json"])
+        if not isinstance(answer, dict) or set(answer) != {"answer"}:
+            raise ValueError("JSON answer oracle must expect one answer field")
+
 
 def judge(task: PublicTask, oracle: Oracle, attempt: Attempt) -> tuple[str, str]:
     if attempt.status != "submitted":

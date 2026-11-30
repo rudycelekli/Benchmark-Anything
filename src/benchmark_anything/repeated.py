@@ -26,6 +26,7 @@ def pass_at_k(runs: list[Run], *, k: int) -> dict:
 
     tasks = []
     by_family = defaultdict(list)
+    consistency_by_family = defaultdict(list)
     for task_id in sorted(task_ids):
         results = [index[task_id] for index in indexed]
         first = results[0]
@@ -39,7 +40,9 @@ def pass_at_k(runs: list[Run], *, k: int) -> dict:
             raise ValueError(f"{task_id}: reported model changed across replicates")
         n = len(observed)
         c = sum(result.status == "pass" for result in observed)
-        estimate = 1 - comb(n - c, k) / comb(n, k) if n >= k else None
+        denominator = comb(n, k) if n >= k else None
+        estimate = 1 - comb(n - c, k) / denominator if denominator is not None else None
+        consistency = comb(c, k) / denominator if denominator is not None else None
         tasks.append(
             {
                 "task_id": task_id,
@@ -48,12 +51,15 @@ def pass_at_k(runs: list[Run], *, k: int) -> dict:
                 "successful_attempts": c,
                 "infrastructure_errors": len(runs) - n,
                 "pass_at_k": estimate,
+                "pass_all_k": consistency,
             }
         )
         if estimate is not None:
             by_family[first.family].append(estimate)
+            consistency_by_family[first.family].append(consistency)
 
     estimates = [task["pass_at_k"] for task in tasks if task["pass_at_k"] is not None]
+    all_estimates = [task["pass_all_k"] for task in tasks if task["pass_all_k"] is not None]
     return {
         "schema_version": "1",
         "kind": "replicate_pass_at_k",
@@ -61,6 +67,7 @@ def pass_at_k(runs: list[Run], *, k: int) -> dict:
         "adapter_id": adapter,
         "k": k,
         "estimator": "Mean across eligible tasks of 1 - C(n - c, k) / C(n, k)",
+        "consistency_estimator": "Mean across eligible tasks of C(c, k) / C(n, k)",
         "replicates": [
             {"id": run.replicate, "sha256": digest(run)}
             for run in sorted(runs, key=lambda run: run.replicate)
@@ -68,7 +75,11 @@ def pass_at_k(runs: list[Run], *, k: int) -> dict:
         "task_count": len(tasks),
         "eligible_task_count": len(estimates),
         "pass_at_k": fmean(estimates) if estimates else None,
+        "pass_all_k": fmean(all_estimates) if all_estimates else None,
         "by_family": {family: fmean(scores) for family, scores in sorted(by_family.items())},
+        "pass_all_k_by_family": {
+            family: fmean(scores) for family, scores in sorted(consistency_by_family.items())
+        },
         "tasks": tasks,
         "limitations": [
             "A replicate identifier does not certify independent sampling or a fixed provider revision.",

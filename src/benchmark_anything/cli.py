@@ -14,9 +14,9 @@ from filelock import Timeout
 from pydantic import TypeAdapter, ValidationError
 
 from . import __version__
-from .adapters import Anthropic, DockerAgent, NoOp, OpenAI
+from .adapters import Anthropic, DockerAgent, NoOp, Ollama, OpenAI
 from .authoring import generate, git_snapshots, make_case, suite_for
-from .bundles import export, export_public, load_workspace, matching_cases, read_json
+from .bundles import atomic_json, export, export_public, load_workspace, matching_cases, read_json
 from .composition import append_reviews, compose
 from .contracts import (
     Attempt,
@@ -31,13 +31,17 @@ from .contracts import (
     digest,
     identity_key,
 )
+from .datasets import DatasetConfig, DatasetRow, import_dataset
 from .diversity import audit_diversity
 from .evaluator import audit, judge
 from .governance import ReleaseEvidence
 from .ledger import replay
+from .locking import exclusive_sidecar
 from .repeated import pass_at_k
 from .reporting import compare, markdown, summarize
 from .runner import run
+from .workflow import MAX_CAPTURE_BYTES, WorkflowCapture, build_workflow_case
+from .workflow_author import DraftReview, WorkflowDraft, apply_draft, draft_workflow
 
 
 def _emit(data: object) -> None:
@@ -139,6 +143,31 @@ def _parser() -> argparse.ArgumentParser:
     author.add_argument("--json-path", action="append", default=[])
     author.add_argument("--out", type=Path, required=True)
 
+    workflow = commands.add_parser("workflow", help="compile an authorized recorded file workflow")
+    workflow.add_argument("capture", type=Path)
+    workflow.add_argument("--out", type=Path, required=True)
+
+    draft = commands.add_parser("draft-workflow", help="propose instructions for operator review")
+    draft.add_argument("capture", type=Path)
+    draft.add_argument("--out", type=Path, required=True)
+    _adapter_flags(
+        draft,
+        ["operator", "ollama", "docker", "openai", "anthropic"],
+        "operator",
+        "authorize sending the redacted authoring brief to the provider",
+    )
+
+    review_draft = commands.add_parser("review-draft", help="compile an explicitly approved draft")
+    review_draft.add_argument("capture", type=Path)
+    review_draft.add_argument("--draft", type=Path, required=True)
+    review_draft.add_argument("--review", type=Path, required=True)
+    review_draft.add_argument("--out", type=Path, required=True)
+
+    dataset = commands.add_parser("import-dataset", help="import authorized answer-labeled JSONL")
+    dataset.add_argument("rows", type=Path)
+    dataset.add_argument("--config", type=Path, required=True)
+    dataset.add_argument("--out", type=Path, required=True)
+
     for name in ("validate", "audit", "run", "export"):
         command = commands.add_parser(name)
         command.add_argument("workspace", type=Path)
@@ -183,16 +212,11 @@ def _parser() -> argparse.ArgumentParser:
     runner.add_argument(
         "--split", choices=["development", "regression", "protected"], default="development"
     )
-    runner.add_argument(
-        "--adapter", choices=["noop", "docker", "openai", "anthropic"], default="noop"
-    )
-    runner.add_argument("--image")
-    runner.add_argument("--agent-arg", action="append", default=[])
-    runner.add_argument("--model")
-    runner.add_argument(
-        "--authorize-provider",
-        action="store_true",
-        help="authorize sending this split's task inputs to the provider",
+    _adapter_flags(
+        runner,
+        ["noop", "ollama", "docker", "openai", "anthropic"],
+        "noop",
+        "authorize sending this split's task inputs to the provider",
     )
     runner.add_argument("--out", type=Path, required=True)
     runner.add_argument("--evidence", type=Path, help="private SQLite proposal ledger")
@@ -218,14 +242,39 @@ def _parser() -> argparse.ArgumentParser:
     schema = commands.add_parser("schema")
     schema.add_argument(
         "object",
-        choices=["suite", "task", "case", "run", "review", "release-evidence", "candidate-panel"],
+        choices=[
+            "suite",
+            "task",
+            "case",
+            "run",
+            "review",
+            "release-evidence",
+            "candidate-panel",
+            "workflow-capture",
+            "workflow-draft",
+            "workflow-review",
+            "dataset-config",
+            "dataset-row",
+        ],
     )
     return parser
+
+
+def _adapter_flags(parser, choices, default, disclosure):
+    parser.add_argument("--adapter", choices=choices, default=default)
+    parser.add_argument("--image")
+    parser.add_argument("--agent-arg", action="append", default=[])
+    parser.add_argument("--model")
+    parser.add_argument("--authorize-provider", action="store_true", help=disclosure)
 
 
 def _adapter(args: argparse.Namespace, parser: argparse.ArgumentParser):
     if args.adapter == "noop":
         return NoOp()
+    if args.adapter == "ollama":
+        if not args.model:
+            parser.error("--model is required for Ollama")
+        return Ollama.from_installed(args.model)
     if args.adapter == "docker":
         if not args.image:
             parser.error("--image is required for Docker")
@@ -236,6 +285,41 @@ def _adapter(args: argparse.Namespace, parser: argparse.ArgumentParser):
     if not os.environ.get(key_name):
         parser.error(f"{key_name} is required for this adapter")
     return {"openai": OpenAI, "anthropic": Anthropic}[args.adapter](args.model)
+
+
+def _workflow_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    capture = WorkflowCapture.model_validate(read_json(args.capture, MAX_CAPTURE_BYTES))
+    if args.command == "draft-workflow":
+        args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with exclusive_sidecar(Path(str(args.out) + ".lock")):
+            if args.out.exists() or args.out.is_symlink():
+                raise FileExistsError(f"draft destination exists: {args.out}")
+            adapter = None if args.adapter == "operator" else _adapter(args, parser)
+            draft = draft_workflow(capture, adapter)
+            atomic_json(args.out, draft)
+        _emit(
+            {
+                "out": str(args.out),
+                "draft_sha256": digest(draft),
+                "adapter": draft.adapter_id,
+                "status": "awaiting-review",
+            }
+        )
+        return
+    author_key = secrets.token_bytes(32)
+    evidence = {}
+    if args.command == "review-draft":
+        draft = WorkflowDraft.model_validate(read_json(args.draft, 200_000))
+        review = DraftReview.model_validate(read_json(args.review, 100_000))
+        case = apply_draft(capture, draft, review, author_key=author_key)
+        evidence = {"draft_sha256": digest(draft), "review_sha256": digest(review)}
+    else:
+        case = build_workflow_case(capture, author_key=author_key)
+    suite = suite_for([case], seed=0, suite_id=case.task.id)
+    bundle, _ = export(args.out, suite, [case])
+    _emit(
+        {"out": str(args.out), "suite_sha256": digest(bundle), "split": case.task.split, **evidence}
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -264,6 +348,13 @@ def main(argv: list[str] | None = None) -> int:
                     "repository authoring requires revisions, selected paths, prompt and provenance"
                 )
             _author(args)
+        elif args.command in {"workflow", "draft-workflow", "review-draft"}:
+            _workflow_command(args, parser)
+        elif args.command == "import-dataset":
+            config = DatasetConfig.model_validate(read_json(args.config, 65_536))
+            suite, cases = import_dataset(args.rows, config, author_key=secrets.token_bytes(32))
+            bundle, _ = export(args.out, suite, cases)
+            _emit({"out": str(args.out), "imported": len(cases), "suite_sha256": digest(bundle)})
         elif args.command == "verify":
             public, private = load_workspace(args.workspace)
             case = next(
@@ -376,12 +467,19 @@ def main(argv: list[str] | None = None) -> int:
                 "run": Run,
                 "review": Review,
                 "release-evidence": ReleaseEvidence,
+                "workflow-capture": WorkflowCapture,
+                "workflow-draft": WorkflowDraft,
+                "workflow-review": DraftReview,
+                "dataset-config": DatasetConfig,
             }
             if args.object == "candidate-panel":
                 from .oracle_study import CandidatePanel
 
                 models["candidate-panel"] = CandidatePanel
-            _emit(models[args.object].model_json_schema())
+            if args.object == "dataset-row":
+                _emit(TypeAdapter(DatasetRow).json_schema())
+            else:
+                _emit(models[args.object].model_json_schema())
         return 0
     except ValidationError as error:
         details = error.errors(include_input=False, include_context=False, include_url=False)

@@ -143,13 +143,43 @@ class PublicTask(Contract):
     family: Slug
     split: Split
     prompt: Text
-    environment: Literal["text-tree/v1"]
+    environment: Literal["text-tree/v1", "json-answer/v1"]
     inputs: dict[str, str]
     permitted_actions: list[Literal["write", "delete"]]
     limits: Limits
     provenance: Provenance
     oracle_ref: Digest
     witness_ref: Digest
+
+    @model_validator(mode="after")
+    def answer_contract(self) -> PublicTask:
+        if self.environment != "json-answer/v1":
+            return self
+        if (
+            set(self.inputs) != {"question.json"}
+            or self.permitted_actions != ["write"]
+            or self.domain != "structured-data"
+        ):
+            raise ValueError("JSON answer tasks require exactly question.json and write permission")
+        try:
+            question = strict_json(self.inputs["question.json"])
+        except (ValueError, RecursionError):
+            raise ValueError("invalid JSON answer task input") from None
+        if (
+            not isinstance(question, dict)
+            or self.family not in {"multiple-choice", "exact-string", "structured-json"}
+            or question.get("kind") != self.family
+            or not isinstance(question.get("question"), str)
+        ):
+            raise ValueError("invalid JSON answer task question")
+        keys = (
+            {"kind", "question", "options"}
+            if self.family == "multiple-choice"
+            else {"kind", "question"}
+        )
+        if set(question) != keys:
+            raise ValueError("unexpected fields in public answer task question")
+        return self
 
     @field_validator("inputs")
     @classmethod

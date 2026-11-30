@@ -2,7 +2,7 @@
 
 BenchmarkAnything turns an authorized change into a versioned evaluation task. Agents receive instructions and an initial file tree. An evaluator applies the proposed changes and checks the entire final state, including files the agent was supposed to preserve. Witnesses and oracles stay with the evaluator.
 
-**Engineering preview · v0.2.0.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
+**Engineering preview · v0.3.0.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
 
 ## Install and run
 
@@ -88,3 +88,25 @@ benchmark-anything audit-diversity demo/suite --max-pairs 20000
 
 The [operator guide](docs/protocol.md) covers assembling a frozen suite, attaching independent
 reviews, auditing candidate labels and estimating pass@k across replicate runs.
+
+## Convert a dataset or recorded workflow
+
+```sh
+benchmark-anything import-dataset examples/answer-dataset.jsonl \
+  --config examples/answer-dataset-config.json --out demo/answer-benchmark
+benchmark-anything workflow examples/recorded-workflow.json --out demo/order-triage
+benchmark-anything audit demo/answer-benchmark
+benchmark-anything audit demo/order-triage
+```
+
+To draft workflow instructions with an installed local model, run:
+
+```sh
+benchmark-anything draft-workflow examples/recorded-workflow.json \
+  --adapter ollama --model "$LOCAL_MODEL" --out runs/workflow-draft.json
+```
+
+The model sees the authorized brief, and a reviewer approves or edits the wording before
+compilation. Scoring comes from the captured final state. See the [workflow guide](docs/workflow-authoring.md)
+and [frontier benchmark census](docs/frontier-benchmark-census.md) for the supported formats and the
+test requirements of richer benchmark families.

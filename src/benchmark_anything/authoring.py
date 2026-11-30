@@ -47,6 +47,7 @@ def make_case(
     witness_author: str = "producer",
     witness_changes: dict[str, str | None] | None = None,
     limits: Limits = DEFAULT_LIMITS,
+    environment: str = "text-tree/v1",
 ) -> BenchmarkCase:
     if len(author_key) < 32:
         raise ValueError("author key must contain at least 32 bytes")
@@ -82,7 +83,7 @@ def make_case(
         family=family,
         split=split,
         prompt=prompt,
-        environment="text-tree/v1",
+        environment=environment,
         inputs=before,
         permitted_actions=["write", "delete"] if None in changes.values() else ["write"],
         limits=limits,

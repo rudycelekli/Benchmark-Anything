@@ -1,0 +1,12 @@
+{
+  "id": "answer-format-examples",
+  "source": "BenchmarkAnything original synthetic answer examples",
+  "source_date": "2026-11-30",
+  "license": "MIT",
+  "permitted_use": "Public synthetic development examples",
+  "known_exposure": "Distributed with source.",
+  "synthetic": true,
+  "rights_attested": true,
+  "public_export_allowed": true,
+  "reference_author": "benchmark-anything-example"
+}

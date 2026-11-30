@@ -1,0 +1,58 @@
+{
+  "schema_version": "workflow-capture/v1",
+  "id": "order-triage",
+  "title": "Prepare a ready-order report",
+  "objective": "Read incoming/orders.json. Create reports/ready.json as a JSON object with a single key ready whose value is the sorted list of IDs of orders with status ready. Preserve all initial files and leave no temporary files.",
+  "domain": "file-workflow",
+  "family": "order-triage",
+  "rights_attested": true,
+  "public_export_allowed": true,
+  "provenance": {
+    "source": "BenchmarkAnything synthetic order triage fixture v1",
+    "source_sha256": "c0c2e4d79a54c659282514c8640155d99c00e8a8f9d82dc62d446dbc4ae04d61",
+    "source_date": "2026-11-30",
+    "license": "MIT",
+    "permitted_use": "Public synthetic development fixture",
+    "synthetic": true,
+    "known_exposure": "Distributed example, development use."
+  },
+  "source_group": "synthetic-orders",
+  "template_group": "select-and-report-orders",
+  "rule_group": "order-status-selection",
+  "capture_author": "benchmark-anything-example",
+  "permitted_actions": [
+    "write",
+    "delete"
+  ],
+  "json_paths": [
+    "reports/ready.json"
+  ],
+  "observations": [
+    {
+      "id": "before",
+      "kind": "initial",
+      "files": {
+        "incoming/orders.json": "[{\"id\":\"o-07\",\"status\":\"ready\"},{\"id\":\"o-08\",\"status\":\"pending\"},{\"id\":\"o-09\",\"status\":\"ready\"}]\n",
+        "notes.txt": "Keep this synthetic note.\n"
+      }
+    },
+    {
+      "id": "working",
+      "kind": "intermediate",
+      "files": {
+        "incoming/orders.json": "[{\"id\":\"o-07\",\"status\":\"ready\"},{\"id\":\"o-08\",\"status\":\"pending\"},{\"id\":\"o-09\",\"status\":\"ready\"}]\n",
+        "notes.txt": "Keep this synthetic note.\n",
+        "scratch/working.txt": "temporary synthetic notes\n"
+      }
+    },
+    {
+      "id": "after",
+      "kind": "final",
+      "files": {
+        "incoming/orders.json": "[{\"id\":\"o-07\",\"status\":\"ready\"},{\"id\":\"o-08\",\"status\":\"pending\"},{\"id\":\"o-09\",\"status\":\"ready\"}]\n",
+        "notes.txt": "Keep this synthetic note.\n",
+        "reports/ready.json": "{\"ready\":[\"o-07\",\"o-09\"]}\n"
+      }
+    }
+  ]
+}

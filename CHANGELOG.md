@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Document benchmark practices across five frontier developer disclosures and primary benchmark sources.
+- Import authorized multiple-choice, exact-string and structured-JSON datasets.
+- Compile recorded file workflows with capture-bound evidence, explicit export approval and protected custody.
+- Draft instructions with local Ollama or an authorized provider, then bind operator review to the exact draft.
+- Grade native structured Ollama answers through the private evaluator and report all-attempt consistency.
+
 ## 0.2.0
 
 - Compose frozen multi-source suites, assign group-safe splits and record reviews in a new workspace.

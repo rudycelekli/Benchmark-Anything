@@ -1,0 +1,3 @@
+{"answer":"toronto","id":"choice-city","kind":"multiple-choice","options":[{"id":"boston","text":"Boston"},{"id":"toronto","text":"Toronto"},{"id":"lyon","text":"Lyon"}],"question":"Which warehouse is in a Canadian city?"}
+{"answer":"READY-07","id":"exact-label","kind":"exact-string","question":"What string results from joining READY and 07 with a single hyphen?"}
+{"answer":{"count":3,"total":10},"id":"object-summary","kind":"structured-json","question":"Summarize the numbers 2, 3 and 5 as a JSON object with the integer-valued fields count and total."}
