@@ -5,8 +5,8 @@ and the same checks as CI.
 
 ```sh
 uv sync --locked --extra dev --extra mcp
-uv run --no-sync ruff check src tests examples
-uv run --no-sync ruff format --check src tests examples
+uv run --no-sync ruff check src tests examples scripts
+uv run --no-sync ruff format --check src tests examples scripts
 uv run --no-sync pytest -q
 uv build
 ```
@@ -22,3 +22,15 @@ Describe protocol compatibility, data handling and verification scope in the pul
 change that can affect a verdict needs a release note and an explicit decision on previously
 recorded scores. See the [operator guide](docs/protocol.md) and [acceptance ledger](docs/acceptance.md)
 for required benchmark evidence.
+
+## Verify a public release
+
+```sh
+python scripts/verify_publication.py 0.5.0a1
+python scripts/verify_publication.py 0.5.0a1 --pypi
+```
+
+The verifier checks the public Git tag, exact release artifact inventory and downloaded checksums,
+then installs the wheel in a clean environment and runs the demo. With `--pypi`, it also requires
+matching published metadata and bytes on PyPI and an exact-version pip install from that index. The **Verify public release** workflow runs the
+same checks and stores its receipt.
