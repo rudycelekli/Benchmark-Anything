@@ -111,6 +111,16 @@ def test_compose_and_append_protected_review(tmp_path: Path):
     protected = next(task for task in public.tasks if task.split == "protected")
     assert not private.reviews
 
+    downgraded = tmp_path / "downgraded"
+    with pytest.raises(ValueError, match="cannot move"):
+        compose(
+            [workspace],
+            downgraded,
+            contract,
+            {left.task.id: "development", right.task.id: "regression"},
+        )
+    assert not downgraded.exists()
+
     review = Review(
         task_id=protected.id,
         task_digest=digest(protected),
@@ -129,6 +139,26 @@ def test_compose_and_append_protected_review(tmp_path: Path):
         run(new_public, new_private, NoOp(), split="protected").results[0].task_id == protected.id
     )
     assert not load_workspace(workspace)[1].reviews
+
+    dissent = review.model_copy(update={"reviewer": "second-reviewer", "realism": False})
+    conflicted = tmp_path / "conflicted"
+    append_reviews(updated, conflicted, [dissent])
+    conflict_public, conflict_private = load_workspace(conflicted)
+    with pytest.raises(ValueError, match="unresolved negative review"):
+        run(conflict_public, conflict_private, NoOp(), split="protected")
+
+    with pytest.raises(ValueError, match="already reviewed"):
+        append_reviews(
+            updated,
+            tmp_path / "duplicate",
+            [review.model_copy(update={"reviewer": " INDEPENDENT-EXAMPLE "})],
+        )
+    with pytest.raises(ValueError, match="must differ"):
+        append_reviews(
+            workspace,
+            tmp_path / "self-review",
+            [review.model_copy(update={"reviewer": "ＰＲＯＤＵＣＥＲ"})],
+        )
 
 
 def test_incomplete_export_is_not_visible(tmp_path, monkeypatch):
@@ -171,3 +201,38 @@ def test_redundant_valid_witness_write_is_an_equivalent_mutant():
     assert output["passed"]
     assert output["equivalent_controls"] == ["omitted_change:config.json"]
     assert output["negative_controls"]["omitted_change:a.txt"] == "fail"
+
+
+def test_existing_lock_sidecar_data_and_invalid_ledger_path_are_preserved(tmp_path):
+    suite, cases = generate()
+    target = tmp_path / "suite"
+    sidecar = tmp_path / "suite.export.lock"
+    sidecar.write_text("unrelated existing data")
+    with pytest.raises(ValueError, match="occupied"):
+        export(target, suite, cases)
+    assert sidecar.read_text() == "unrelated existing data"
+    public, private = export(tmp_path / "available", suite, cases)
+    checkpoint = tmp_path / "result.json"
+    checkpoint_lock = tmp_path / "result.json.lock"
+    checkpoint_lock.write_text("unrelated checkpoint data")
+    with pytest.raises(ValueError, match="occupied"):
+        run(public, private, NoOp(), checkpoint=checkpoint)
+    assert checkpoint_lock.read_text() == "unrelated checkpoint data"
+
+    bad_evidence = tmp_path / "directory.sqlite"
+    bad_evidence.mkdir()
+    with pytest.raises(ValueError, match="evidence ledger"):
+        run(public, private, NoOp(), evidence=bad_evidence)
+
+
+def test_oversized_exports_fail_before_publication(tmp_path, monkeypatch):
+    suite, cases = generate()
+    from benchmark_anything.bundles import PublicBundle
+    from benchmark_anything.contracts import canonical
+
+    public = PublicBundle(suite=suite, tasks=[case.task for case in cases])
+    monkeypatch.setattr("benchmark_anything.bundles.MAX_BUNDLE_BYTES", len(canonical(public)))
+    destination = tmp_path / "oversized"
+    with pytest.raises(ValueError, match="size limit"):
+        export(destination, suite, cases)
+    assert not destination.exists()

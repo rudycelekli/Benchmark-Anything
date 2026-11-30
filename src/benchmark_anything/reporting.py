@@ -194,10 +194,10 @@ def compare(
     if differences:
         raise ValueError(f"incompatible run protocol fields: {', '.join(differences)}")
     left, right = _index(baseline), _index(candidate)
-    if baseline.budgets and set(left) != set(baseline.budgets):
-        raise ValueError("paired comparison requires complete runs")
     if left.keys() != right.keys():
         raise ValueError("paired comparison requires identical task ID sets")
+    if not baseline.budgets or set(left) != set(baseline.budgets):
+        raise ValueError("paired comparison requires complete runs with declared budgets")
 
     clusters: dict[str, list[int]] = defaultdict(list)
     excluded = []

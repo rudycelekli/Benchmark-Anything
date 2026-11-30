@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from benchmark_anything.authoring import DEFAULT_LIMITS
 from benchmark_anything.contracts import Result, Run
 from benchmark_anything.reporting import compare, markdown, summarize
 
@@ -16,6 +17,7 @@ def run(statuses, *, adapter="baseline", environment=None):
         split="protected",
         seed=13,
         environment={"python": "3.13"} if environment is None else environment,
+        budgets={f"task-{index}": DEFAULT_LIMITS for index in range(len(statuses))},
         results=[
             Result(
                 task_id=f"task-{index}",
@@ -86,7 +88,7 @@ def test_compare_rejects_conflicting_metadata_and_task_sets():
     with pytest.raises(ValueError, match="suite_digest"):
         compare(baseline, baseline.model_copy(update={"suite_digest": "c" * 64}))
     with pytest.raises(ValueError, match="identical task ID sets"):
-        compare(baseline, run([]))
+        compare(baseline, baseline.model_copy(update={"results": []}))
     changed_family = baseline.results[0].model_copy(update={"family": "different"})
     with pytest.raises(ValueError, match="domain or family differs"):
         compare(baseline, baseline.model_copy(update={"results": [changed_family]}))
@@ -100,3 +102,12 @@ def test_withholds_intervals_for_sparse_and_degenerate_observations():
     degenerate = compare(complete, complete)
     assert degenerate["uncertainty"]["interval"] is None
     assert "degenerate" in degenerate["uncertainty"]["reason"]
+
+
+def test_paired_comparison_rejects_missing_or_incomplete_budget_inventory():
+    complete = run(["pass", "fail"])
+    legacy = complete.model_copy(update={"budgets": {}})
+    partial = complete.model_copy(update={"results": complete.results[:1]})
+    for sample in (legacy, partial):
+        with pytest.raises(ValueError, match="complete runs with declared budgets"):
+            compare(sample, sample)

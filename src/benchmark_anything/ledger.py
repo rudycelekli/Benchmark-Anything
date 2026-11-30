@@ -11,6 +11,7 @@ from typing import Annotated
 
 from pydantic import Field
 
+from .bundles import PrivateBundle, PublicBundle, matching_cases
 from .contracts import Attempt, BenchmarkCase, Contract, Digest, Result, Run, canonical, digest
 from .evaluator import judge
 
@@ -51,19 +52,20 @@ class EvidenceLedger:
     @contextmanager
     def open(cls, path: Path, run: Run, *, readonly: bool = False) -> Iterator[EvidenceLedger]:
         protocol = digest(run.model_dump(mode="json", exclude={"results"}))
-        if readonly:
-            uri = f"{path.resolve().as_uri()}?mode=ro"
-            database = sqlite3.connect(uri, uri=True, timeout=0)
-        else:
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            try:
-                descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                pass
-            else:
-                os.close(descriptor)
-            database = sqlite3.connect(path, timeout=0)
+        database = None
         try:
+            if readonly:
+                uri = f"{path.resolve().as_uri()}?mode=ro"
+                database = sqlite3.connect(uri, uri=True, timeout=0)
+            else:
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                try:
+                    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                except FileExistsError:
+                    pass
+                else:
+                    os.close(descriptor)
+                database = sqlite3.connect(path, timeout=0)
             if not readonly:
                 with database:
                     database.execute(
@@ -84,7 +86,8 @@ class EvidenceLedger:
         except sqlite3.DatabaseError as error:
             raise ValueError("evidence ledger could not be opened or verified") from error
         finally:
-            database.close()
+            if database is not None:
+                database.close()
 
     def task_ids(self) -> set[str]:
         return {row[0] for row in self.database.execute("SELECT task_id FROM observations")}
@@ -109,10 +112,8 @@ class EvidenceLedger:
             )
 
 
-def replay(public, private, recorded: Run, ledger_path: Path) -> dict:
+def replay(public: PublicBundle, private: PrivateBundle, recorded: Run, ledger_path: Path) -> dict:
     """Re-derive verdicts from a private ledger. Performs no candidate dispatch."""
-    from .bundles import matching_cases
-
     if digest(public) != recorded.suite_digest:
         raise ValueError("run belongs to a different suite")
     cases = {

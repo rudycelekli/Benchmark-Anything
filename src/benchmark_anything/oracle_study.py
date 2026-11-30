@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from math import exp, expm1, fsum, lgamma, log, log1p, sqrt
 from typing import Annotated, Literal
-from unicodedata import normalize
 
 from pydantic import Field, field_validator, model_validator
 
 from .bundles import PrivateBundle, PublicBundle, matching_cases
-from .contracts import Attempt, Contract, Digest, Slug, Text, digest
+from .contracts import Attempt, Contract, Digest, Slug, Text, digest, identity_key
 from .evaluator import judge
 
 CandidateKind = Literal["candidate", "positive-control", "negative-control", "mutant"]
@@ -19,10 +18,6 @@ Equivalence = Literal["equivalent", "non-equivalent", "unresolved"]
 Sampling = Literal["curated", "independent-candidates"]
 
 _Z_95 = 1.959963984540054
-
-
-def _identity(value: str) -> str:
-    return normalize("NFKC", value).strip().casefold()
 
 
 class LabeledCandidate(Contract):
@@ -42,7 +37,7 @@ class LabeledCandidate(Contract):
     @field_validator("candidate_author", "reviewer", "rationale")
     @classmethod
     def require_meaningful_text(cls, value: str) -> str:
-        if not _identity(value):
+        if not identity_key(value):
             raise ValueError("candidate provenance fields must have nonblank text")
         return value
 
@@ -50,7 +45,7 @@ class LabeledCandidate(Contract):
     def validate_label(self) -> LabeledCandidate:
         if self.attempt.status != "submitted":
             raise ValueError("candidate panels contain submitted proposals")
-        if _identity(self.candidate_author) == _identity(self.reviewer):
+        if identity_key(self.candidate_author) == identity_key(self.reviewer):
             raise ValueError("candidate reviewer must differ from the candidate author")
         if self.kind == "mutant":
             disposition = {
@@ -192,8 +187,11 @@ def audit_study(public: PublicBundle, private: PrivateBundle, panel: CandidatePa
             or item.case_digest != private_case_digests[item.task_id]
         ):
             raise ValueError(f"{item.id}: evidence refers to a stale task or case")
-        authors = {_identity(case.private.oracle.author), _identity(case.private.witness.author)}
-        if _identity(item.reviewer) in authors:
+        authors = {
+            identity_key(case.private.oracle.author),
+            identity_key(case.private.witness.author),
+        }
+        if identity_key(item.reviewer) in authors:
             raise ValueError(f"{item.id}: reviewer must differ from oracle and witness authors")
 
     comparisons = {

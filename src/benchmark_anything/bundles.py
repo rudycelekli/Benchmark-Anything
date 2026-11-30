@@ -10,7 +10,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from filelock import FileLock
 from pydantic import Field
 
 from .contracts import (
@@ -22,10 +21,13 @@ from .contracts import (
     Review,
     Suite,
     canonical,
+    canonical_chunks,
     digest,
+    identity_key,
     strict_json,
 )
 from .evaluator import audit, bind
+from .locking import exclusive_sidecar
 
 MAX_BUNDLE_BYTES = 256_000_000
 
@@ -49,7 +51,9 @@ class Manifest(Contract):
     kind: Literal["private", "public"]
 
 
-def read_json(path: Path, limit: int = MAX_BUNDLE_BYTES) -> object:
+def read_json(path: Path, limit: int | None = None) -> object:
+    if limit is None:
+        limit = MAX_BUNDLE_BYTES
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
@@ -57,12 +61,21 @@ def read_json(path: Path, limit: int = MAX_BUNDLE_BYTES) -> object:
     return strict_json(data)
 
 
-def atomic_json(path: Path, value: object) -> None:
+def atomic_json(path: Path, value: object, *, limit: int | None = None) -> None:
     descriptor, raw_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     temp = Path(raw_path)
     try:
         with os.fdopen(descriptor, "wb") as stream:
-            stream.write(canonical(value) + b"\n")
+            if limit is None:
+                stream.write(canonical(value))
+            else:
+                size = 1  # Trailing newline.
+                for chunk in canonical_chunks(value):
+                    size += len(chunk)
+                    if size > limit:
+                        raise ValueError(f"{path.name} exceeds size limit")
+                    stream.write(chunk)
+            stream.write(b"\n")
             stream.flush()
             os.fsync(stream.fileno())
         temp.replace(path)
@@ -76,7 +89,7 @@ def write_bundle(directory: Path, bundle: PublicBundle | PrivateBundle) -> None:
 
 
 def _write_bundle_files(directory: Path, bundle: PublicBundle | PrivateBundle) -> None:
-    atomic_json(directory / "bundle.json", bundle)
+    atomic_json(directory / "bundle.json", bundle, limit=MAX_BUNDLE_BYTES)
     atomic_json(
         directory / "manifest.json", Manifest(payload_sha256=digest(bundle), kind=bundle.kind)
     )
@@ -126,10 +139,16 @@ def matching_cases(public: PublicBundle, private: PrivateBundle) -> list[Benchma
     reviews: set[tuple[str, str]] = set()
     task_index = {task.id: task for task in public.tasks}
     for review in private.reviews:
-        key = (review.task_id, review.reviewer)
+        key = (review.task_id, identity_key(review.reviewer))
         task = task_index.get(review.task_id)
         if task is None or digest(task) != review.task_digest or key in reviews:
             raise ValueError("review references a stale, unknown or already reviewed task")
+        private_task = hidden[review.task_id]
+        if key[1] in {
+            identity_key(private_task.oracle.author),
+            identity_key(private_task.witness.author),
+        }:
+            raise ValueError("task reviewer must differ from the oracle and witness authors")
         reviews.add(key)
     return cases
 
@@ -184,7 +203,7 @@ def export_public(directory: Path, destination: Path) -> PublicBundle:
 @contextmanager
 def _staged_directory(destination: Path) -> Iterator[Path]:
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with FileLock(str(destination) + ".export.lock", timeout=0):
+    with exclusive_sidecar(Path(str(destination) + ".export.lock")):
         if destination.exists() or destination.is_symlink():
             raise FileExistsError(f"bundle destination exists: {destination}")
         with tempfile.TemporaryDirectory(

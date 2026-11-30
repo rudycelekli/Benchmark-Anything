@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .contracts import Contract, Digest, Text
+from .contracts import Contract, Digest, Text, identity_key
 
 Decision = Literal["ACCEPT", "REJECT", "INCONCLUSIVE"]
 CriterionID = Annotated[str, Field(pattern=r"^B-(0[1-9]|1[0-9]|2[0-4])$")]
@@ -32,7 +32,7 @@ class CriterionEvidence(Contract):
             or not self.evidence_sha256
             or not self.evidence_uri
             or not self.reviewer
-            or self.reviewer.strip().casefold() == self.owner.strip().casefold()
+            or identity_key(self.reviewer) == identity_key(self.owner)
         ):
             raise ValueError(
                 "a conclusive record requires a measurement, evidence and independent reviewer"

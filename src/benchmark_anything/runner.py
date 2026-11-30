@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import platform
 import time
+from collections import defaultdict
 from contextlib import ExitStack
 from pathlib import Path
-
-from filelock import FileLock
 
 from . import __version__
 from .adapters import Adapter
 from .bundles import PrivateBundle, PublicBundle, atomic_json, matching_cases, read_json
-from .contracts import Attempt, BenchmarkCase, Run, Split, digest
+from .contracts import Attempt, BenchmarkCase, Review, Run, Split, digest
 from .evaluator import audit
 from .ledger import EvidenceLedger, Observation, grade
+from .locking import exclusive_sidecar
 
 
 def run(
@@ -30,18 +30,18 @@ def run(
     cases = [case for case in matching_cases(public, private) if case.task.split == split]
     if not cases:
         raise ValueError(f"no tasks in {split} split")
+    reviews: dict[str, list[Review]] = defaultdict(list)
+    for review in private.reviews:
+        reviews[review.task_id].append(review)
     for case in cases:
         if not audit(case)["passed"]:
             raise ValueError(f"{case.task.id}: evaluator controls failed")
         if split == "protected":
-            authors = {
-                author.strip().casefold()
-                for author in (case.private.oracle.author, case.private.witness.author)
-            }
-            if not any(
-                review.task_id == case.task.id
-                and review.reviewer.strip().casefold() not in authors
-                and all(
+            task_reviews = reviews[case.task.id]
+            if not task_reviews:
+                raise ValueError(f"{case.task.id}: independent review required for protected run")
+            if any(
+                not all(
                     (
                         review.clarity,
                         review.realism,
@@ -50,9 +50,9 @@ def run(
                         review.witness_verified,
                     )
                 )
-                for review in private.reviews
+                for review in task_reviews
             ):
-                raise ValueError(f"{case.task.id}: independent review required for protected run")
+                raise ValueError(f"{case.task.id}: unresolved negative review blocks protected run")
 
     current = Run(
         suite_id=public.suite.id,
@@ -123,7 +123,7 @@ def run(
     with ExitStack() as stack:
         for path in sorted(resources):
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            stack.enter_context(FileLock(str(path) + ".lock", timeout=0))
+            stack.enter_context(exclusive_sidecar(Path(str(path) + ".lock")))
         ledger = stack.enter_context(EvidenceLedger.open(evidence, current)) if evidence else None
         return execute(ledger)
 

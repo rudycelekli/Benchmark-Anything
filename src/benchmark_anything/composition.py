@@ -32,6 +32,8 @@ def compose(
         reassigned = []
         for case in cases:
             split = assignments[case.task.id]
+            if case.task.split == "protected" and split != "protected":
+                raise ValueError("a protected task cannot move to a shareable split")
             if split != "development" and case.private.source_group == "synthetic-pilot":
                 raise ValueError("public synthetic pilot tasks must stay in development")
             task = PublicTask.model_validate({**case.task.model_dump(), "split": split})

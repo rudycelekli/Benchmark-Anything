@@ -29,6 +29,7 @@ from .contracts import (
     Suite,
     canonical,
     digest,
+    identity_key,
 )
 from .diversity import audit_diversity
 from .evaluator import audit, judge
@@ -80,9 +81,9 @@ def _author(args: argparse.Namespace) -> None:
             "before": before,
             "after": after,
             "source": f"{args.source}@{revisions[0]}..{revisions[1]}",
-            "source_group": args.id,
-            "template_group": args.family,
-            "rule_group": args.family,
+            "source_group": args.source_group or f"repo-{digest(identity_key(args.source))}",
+            "template_group": args.template_group or args.family,
+            "rule_group": args.rule_group or args.family,
             "source_date": date.today().isoformat(),
             "license": args.license,
             "permitted_use": args.permitted_use,
@@ -131,6 +132,9 @@ def _parser() -> argparse.ArgumentParser:
         "known-exposure",
     ):
         author.add_argument(f"--{option}")
+    author.add_argument("--source-group", help="canonical repository group, for known aliases")
+    author.add_argument("--template-group", help="canonical template group")
+    author.add_argument("--rule-group", help="canonical underlying rule group")
     author.add_argument("--path", action="append", default=[])
     author.add_argument("--json-path", action="append", default=[])
     author.add_argument("--out", type=Path, required=True)

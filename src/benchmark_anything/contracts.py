@@ -6,12 +6,25 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Iterator
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
+from unicodedata import normalize
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Text = Annotated[str, Field(min_length=1, max_length=32_000)]
+
+def nonblank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("text must not be blank")
+    return value
+
+
+def identity_key(value: str) -> str:
+    return normalize("NFKC", value).strip().casefold()
+
+
+Text = Annotated[str, Field(min_length=1, max_length=32_000), AfterValidator(nonblank)]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,95}$")]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Domain = Literal["repository", "structured-data", "file-workflow"]
@@ -50,6 +63,15 @@ def strict_json(text: str | bytes) -> object:
     )
 
 
+def canonical_chunks(value: object) -> Iterator[bytes]:
+    if isinstance(value, BaseModel):
+        value = value.model_dump(mode="json")
+    encoder = json.JSONEncoder(
+        sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+    )
+    return (chunk.encode() for chunk in encoder.iterencode(value))
+
+
 def canonical(value: object) -> bytes:
     if isinstance(value, BaseModel):
         value = value.model_dump(mode="json")
@@ -59,7 +81,10 @@ def canonical(value: object) -> bytes:
 
 
 def digest(value: object) -> str:
-    return hashlib.sha256(canonical(value)).hexdigest()
+    checksum = hashlib.sha256()
+    for chunk in canonical_chunks(value):
+        checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def validate_tree(tree: dict[str, str | None]) -> dict[str, str | None]:

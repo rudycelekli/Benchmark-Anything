@@ -19,7 +19,7 @@ The private expected state and witness use separate SHA-256 commitments with pri
 1. Obtain rights and select a source. Capture the initial state and required final state. Express behavior in the prompt and list the files that must be preserved.
 2. Use the CLI to create a development draft. SDK authors can use `make_case` with a separate witness and private author key, then `suite_for` and `export`. Keep the key secret. Assign group identifiers that describe the actual source, template and rule families.
 3. Run the evaluator controls. Audit uses the witness, a JSON formatting variant where applicable, missing changes, wrong content, unexpected output, a no-op and an invalid path. These are constructed probes. Independent candidate labeling and mutant adjudication remain necessary for scientific acceptance.
-4. Freeze the suite digest. Collect `Review` records against the exact public task digest. Use independent reviewer identities and retain raw labels, rights records, split-generation records and protected results in controlled storage. The protected runner requires a favorable review from an identity distinct from the oracle and witness authors. Operators authenticate reviewers and adjudicate their evidence.
+4. Freeze the suite digest. Collect `Review` records against the exact public task digest. Use independent reviewer identities and retain raw labels, rights records, split-generation records and protected results in controlled storage. The protected runner requires at least one independent review and blocks on any negative review in the attached records. Operators authenticate reviewers and adjudicate their evidence.
 5. Build a criterion record using `schema release-evidence`. Record the preregistered mandatory criteria, thresholds, decisions, measurement, reviewer and artifact locator. Run `benchmark-anything decision evidence.json` to aggregate recorded decisions. Missing criteria stay inconclusive. The command trusts the supplied records and cannot independently verify thresholds or identities.
 
 A workspace has `public/` for shareable development and regression tasks, `private/` for evaluator data and reviews, and `operator/` when the complete task inventory includes protected prompts. The SDK and evaluator use both operator and private inputs. A protected-only suite has no public task export. Use `export` to copy only the public projection. Review prompt and provenance fields for disclosure rights before sharing. Do not copy the whole workspace into an agent directory.
@@ -47,7 +47,7 @@ The current verifier handles terminal text-state equivalence. The package has no
 
 Use `compose` with one or more authored workspaces, an explicit suite contract and an optional
 complete task-ID-to-split map. The suite's declared family counts must match the composed tasks.
-A source, template or rule group may occupy only one split. The public pilot stays in development.
+A source, template or rule group may occupy only one split. The public pilot stays in development. Protected tasks cannot move to a shareable split. Git authoring defaults to a group derived from the declared source identity. Use one canonical group across repository aliases.
 Reviews remain attached only to task digests that survive composition unchanged. Reviewers should
 label the frozen task version. Use `attach-reviews WORKSPACE --reviews REVIEWS.json --out NEW_WORKSPACE`
 to preserve the earlier workspace and add records. The review file is a list of objects conforming
