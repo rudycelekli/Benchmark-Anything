@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Add offline stateflow benchmarks for scoped read, create, update and delete actions.
+- Grade full terminal record state, required ordered milestones and minimum or maximum mutation counts.
+- Add offline trace inspection, structured local-model submissions and mixed-oracle workspace support.
+- Aggregate evidence-linked artifact rubrics with blocker criteria, abstentions, coverage and adjudication.
+- Include synthetic stateflow and artifact demonstrations with a reproducible design guide.
+
 ## 0.3.0
 
 - Document benchmark practices across five frontier developer disclosures and primary benchmark sources.

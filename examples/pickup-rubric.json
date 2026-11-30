@@ -1,0 +1,26 @@
+{
+  "schema_version": "artifact-rubric/v1",
+  "id": "pickup-briefing",
+  "description": "Grade a synthetic pickup briefing.",
+  "pass_threshold_bps": 8000,
+  "minimum_coverage_bps": 10000,
+  "minimum_reviewers": 2,
+  "criteria": [
+    {
+      "id": "accuracy",
+      "description": "Preserve both order dispositions.",
+      "weight": 60,
+      "min_score": 0,
+      "max_score": 3,
+      "blocker_min_score": 3
+    },
+    {
+      "id": "clarity",
+      "description": "State the action and hold plainly.",
+      "weight": 40,
+      "min_score": 0,
+      "max_score": 3,
+      "blocker_min_score": null
+    }
+  ]
+}

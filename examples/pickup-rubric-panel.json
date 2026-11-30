@@ -1,0 +1,58 @@
+{
+  "panel_id": "synthetic-pickup-panel",
+  "artifact_author": "fixture-briefing-author",
+  "artifact_sha256": "f7a09987b1bba543e5caf12a3f8cb8c10100f8f457143f9a517795545558f14e",
+  "rubric_sha256": "16f7efb4708f7ce42d727b145dbaa6d5fe3ab6306a831c72613c660081fae97c",
+  "reviews": [
+    {
+      "artifact_sha256": "f7a09987b1bba543e5caf12a3f8cb8c10100f8f457143f9a517795545558f14e",
+      "rubric_sha256": "16f7efb4708f7ce42d727b145dbaa6d5fe3ab6306a831c72613c660081fae97c",
+      "reviewer": "fictional-reviewer-a",
+      "assessments": [
+        {
+          "criterion_id": "accuracy",
+          "score": 3,
+          "evidence": [
+            {
+              "location": "line:3"
+            }
+          ]
+        },
+        {
+          "criterion_id": "clarity",
+          "score": 2,
+          "evidence": [
+            {
+              "location": "line:3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "artifact_sha256": "f7a09987b1bba543e5caf12a3f8cb8c10100f8f457143f9a517795545558f14e",
+      "rubric_sha256": "16f7efb4708f7ce42d727b145dbaa6d5fe3ab6306a831c72613c660081fae97c",
+      "reviewer": "fictional-reviewer-b",
+      "assessments": [
+        {
+          "criterion_id": "accuracy",
+          "score": 3,
+          "evidence": [
+            {
+              "location": "line:3"
+            }
+          ]
+        },
+        {
+          "criterion_id": "clarity",
+          "score": 2,
+          "evidence": [
+            {
+              "location": "line:3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

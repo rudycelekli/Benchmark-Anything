@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, TypeVar
 
-from .contracts import Attempt, Limits, PublicTask, strict_json
+from .contracts import Attempt, Limits, PublicTask, canonical, proposal_transport_limit, strict_json
 
 ModelResult = tuple[str, str, int | None, int | None]
 T = TypeVar("T")
@@ -70,7 +70,7 @@ def _submission(
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
     }
-    if len(data) > max_bytes:
+    if len(data) > proposal_transport_limit(max_bytes):
         return Attempt(
             status="invalid_submission", detail="proposal exceeded the byte limit", **evidence
         )
@@ -83,6 +83,10 @@ def _submission(
             not isinstance(change, str) and change is not None for change in changes.values()
         ):
             raise ValueError("invalid file changes")
+        if len(canonical(changes)) > max_bytes:
+            return Attempt(
+                status="invalid_submission", detail="proposal exceeded the byte limit", **evidence
+            )
         return Attempt(status="submitted", changes=changes, **evidence)
     except (ValueError, RecursionError):
         return Attempt(status="invalid_submission", detail="malformed proposal JSON", **evidence)
@@ -387,6 +391,35 @@ class Ollama(_Provider):
         }
 
     def propose(self, task: PublicTask) -> Attempt:
+        if task.environment == "stateflow/v1":
+            schema = {
+                "type": "object",
+                "required": ["actions"],
+                "additionalProperties": False,
+                "properties": {
+                    "actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["tool", "record_id"],
+                            "additionalProperties": False,
+                            "properties": {
+                                "tool": {"type": "string"},
+                                "record_id": {"type": "string"},
+                                "data": {"type": "object", "additionalProperties": True},
+                            },
+                        },
+                    }
+                },
+            }
+            return self.propose_json(
+                instructions=task.prompt
+                + " Return the actions object directly. Omit data for reads and deletes.",
+                content=task.inputs["workflow.json"],
+                schema=schema,
+                limits=task.limits,
+                output_path="actions.json",
+            )
         if task.environment != "json-answer/v1":
             return super().propose(task)
         question = task.inputs["question.json"]
@@ -620,7 +653,7 @@ class DockerAgent:
             request = _public_task_json(task).encode("ascii") + b"\n"
             status, output = call(
                 ["container", "start", "--attach", "--interactive", name],
-                cap=limits.max_output_bytes,
+                cap=proposal_transport_limit(limits.max_output_bytes),
                 data=request,
             )
             attempt = (

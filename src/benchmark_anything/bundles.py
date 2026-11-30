@@ -24,6 +24,7 @@ from .contracts import (
     canonical_chunks,
     digest,
     identity_key,
+    oracle_profile,
     strict_json,
 )
 from .evaluator import audit, bind
@@ -110,6 +111,8 @@ def read_bundle(
 
 
 def _validate_public(public: PublicBundle) -> None:
+    if public.suite.oracle_version != oracle_profile(public.tasks):
+        raise ValueError("suite oracle profile does not match its task environments")
     if len({task.id for task in public.tasks}) != len(public.tasks):
         raise ValueError("duplicate public task ID")
     if dict(Counter(task.family for task in public.tasks)) != public.suite.task_distribution:
@@ -171,7 +174,12 @@ def export(
             if publishable:
                 distribution = dict(Counter(task.family for task in publishable))
                 projection = PublicBundle(
-                    suite=suite.model_copy(update={"task_distribution": distribution}),
+                    suite=suite.model_copy(
+                        update={
+                            "task_distribution": distribution,
+                            "oracle_version": oracle_profile(publishable),
+                        }
+                    ),
                     tasks=publishable,
                 )
                 write_bundle(staging / "public", projection)

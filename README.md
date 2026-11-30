@@ -2,7 +2,7 @@
 
 BenchmarkAnything turns an authorized change into a versioned evaluation task. Agents receive instructions and an initial file tree. An evaluator applies the proposed changes and checks the entire final state, including files the agent was supposed to preserve. Witnesses and oracles stay with the evaluator.
 
-**Engineering preview · v0.3.0.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
+**Engineering preview · v0.4.0.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
 
 ## Install and run
 
@@ -110,3 +110,16 @@ The model sees the authorized brief, and a reviewer approves or edits the wordin
 compilation. Scoring comes from the captured final state. See the [workflow guide](docs/workflow-authoring.md)
 and [frontier benchmark census](docs/frontier-benchmark-census.md) for the supported formats and the
 test requirements of richer benchmark families.
+
+## Grade simulated actions and artifact reviews
+
+```sh
+benchmark-anything state-workflow examples/stateflow-pickup.json --out demo/stateflow
+benchmark-anything audit demo/stateflow
+benchmark-anything grade-rubric --rubric examples/pickup-rubric.json   --panel examples/pickup-rubric-panel.json --artifact examples/pickup-briefing.txt
+```
+
+Stateflow checks the final record store, required action order and mutation counts against a
+private oracle. It can detect a duplicate write or an out-of-scope write that was later reversed.
+The rubric command aggregates supplied evidence-linked ratings and exposes missing or disputed
+criteria. The sample ratings are synthetic. See the [stateful evaluation guide](docs/stateful-runtime-design.md).

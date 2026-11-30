@@ -20,6 +20,7 @@ from .contracts import (
     Witness,
     canonical,
     digest,
+    oracle_profile,
 )
 from .evaluator import commitment
 
@@ -216,7 +217,8 @@ def suite_for(
     for case in cases:
         family = case.task.family
         distribution[family] = distribution.get(family, 0) + 1
-    return Suite(
+    oracle = oracle_profile([case.task for case in cases])
+    suite = Suite(
         schema_version="1",
         id=suite_id,
         version=version,
@@ -227,12 +229,28 @@ def suite_for(
         split_policy="Source, template and rule groups cannot straddle splits.",
         allowed_tools=["Read public task input and submit a text-file change map."],
         scoring_rules="Pass if final inventory and contents match the private oracle. Declared JSON paths compare structurally.",
-        oracle_version="text-tree/v1",
+        oracle_version=oracle,
         provenance="See individual task provenance.",
         limitations=["Text-file effects only.", "Suite validity requires independent review."],
         primary_metric="pass@1",
         stopping_rule="One recorded attempt per task per run.",
         seed=seed,
+    )
+
+    if oracle == "text-tree/v1":
+        return suite
+    return suite.model_copy(
+        update={
+            "measured_construct": "Complete a specified task under its declared file or simulated action contract.",
+            "population": "Agents that can submit bounded files or ordered tool actions.",
+            "scope": "Offline file-state and synthetic tool-state benchmarks.",
+            "allowed_tools": ["Read public task inputs and submit the declared artifact."],
+            "scoring_rules": "Apply the per-task oracle. Stateflow may require terminal state, action milestones and effect counts.",
+            "limitations": [
+                "Stateflow replays submitted action sequences without live tool feedback.",
+                "Suite validity requires independent review.",
+            ],
+        }
     )
 
 

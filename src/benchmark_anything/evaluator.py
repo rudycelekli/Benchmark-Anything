@@ -5,8 +5,9 @@ from __future__ import annotations
 from .contracts import (
     Attempt,
     BenchmarkCase,
-    Oracle,
     PublicTask,
+    StateOracle,
+    TaskOracle,
     canonical,
     digest,
     strict_json,
@@ -27,6 +28,12 @@ def bind(case: BenchmarkCase) -> None:
     if task.witness_ref != commitment(private.witness, private.witness_salt):
         raise ValueError(f"{task.id}: witness commitment mismatch")
 
+    if (task.environment == "stateflow/v1") != isinstance(private.oracle, StateOracle):
+        raise ValueError("task environment and oracle version do not match")
+    if isinstance(private.oracle, StateOracle):
+        from .state_workflow import validate_state_binding
+
+        validate_state_binding(task, private.oracle)
     if task.environment == "json-answer/v1":
         if (
             set(private.oracle.expected) != {"question.json", "answer.json"}
@@ -41,7 +48,7 @@ def bind(case: BenchmarkCase) -> None:
             raise ValueError("JSON answer oracle must expect one answer field")
 
 
-def judge(task: PublicTask, oracle: Oracle, attempt: Attempt) -> tuple[str, str]:
+def judge(task: PublicTask, oracle: TaskOracle, attempt: Attempt) -> tuple[str, str]:
     if attempt.status != "submitted":
         return attempt.status, attempt.detail
     if attempt.output_tokens is not None and attempt.output_tokens > task.limits.max_tokens:
@@ -50,6 +57,15 @@ def judge(task: PublicTask, oracle: Oracle, attempt: Attempt) -> tuple[str, str]
         if len(canonical(attempt.changes)) > task.limits.max_output_bytes:
             return "invalid_submission", "output budget exceeded"
         validate_tree(attempt.changes)
+    except (UnicodeError, ValueError, RecursionError):
+        return "invalid_submission", "invalid file map"
+    if (task.environment == "stateflow/v1") != isinstance(oracle, StateOracle):
+        raise ValueError("task environment and oracle version do not match")
+    if isinstance(oracle, StateOracle):
+        from .state_workflow import grade_stateflow
+
+        return grade_stateflow(task, oracle, attempt.changes)
+    try:
         state = dict(task.inputs)
         for path, content in attempt.changes.items():
             if content is None:
@@ -84,6 +100,10 @@ def audit(case: BenchmarkCase) -> dict:
     """Run constructed controls. Human adjudication is a separate evidence source."""
     bind(case)
     task, private = case.task, case.private
+    if isinstance(private.oracle, StateOracle):
+        from .state_workflow import audit_stateflow
+
+        return audit_stateflow(case)
     expected = private.oracle.expected
     witness = private.witness.changes
     positive = {

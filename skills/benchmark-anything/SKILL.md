@@ -22,3 +22,7 @@ an authorized file workflow, or `draft-workflow` followed by `review-draft` to r
 instructions with a model and operator review. Use the workflow and dataset schemas as input
 contracts. Choose a dedicated evaluator when the result depends on behavior outside the recorded
 file tree.
+
+Use `state-workflow` for synthetic disconnected record-store action sequences. Use `trace-state`
+to inspect replay and `grade-rubric` to aggregate digest-bound reviewer ballots. Do not treat
+offline batches as evidence of live tool interaction or a rubric pass as release approval.

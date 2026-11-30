@@ -1,0 +1,2 @@
+# The rubric panel binds to these exact bytes.
+examples/pickup-briefing.txt text eol=lf

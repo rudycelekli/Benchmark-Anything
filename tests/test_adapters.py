@@ -71,11 +71,11 @@ def test_rejects_ambiguous_or_invalid_proposal(proposal):
 
 def test_proposal_enforces_utf8_byte_budget_and_accepts_deletion():
     proposal = '{"changes":{"deleted":null,"result.txt":"caf\u00e9"}}'.encode()
-    assert adapters._submission(proposal, len(proposal)).changes == {
-        "deleted": None,
-        "result.txt": "caf\u00e9",
-    }
-    assert adapters._submission(proposal, len(proposal) - 1).status == "invalid_submission"
+    changes = {"deleted": None, "result.txt": "café"}
+    budget = len(adapters.canonical(changes))
+    assert len(proposal) > budget
+    assert adapters._submission(proposal, budget).changes == changes
+    assert adapters._submission(proposal, budget - 1).status == "invalid_submission"
 
 
 @pytest.mark.parametrize(
@@ -206,7 +206,7 @@ def test_docker_hardens_execution_and_removes_timed_out_container(monkeypatch, p
             assert command[-1] == "sha256:" + "b" * 64
             return 0, b"fake-container"
         if command[:2] == ["container", "start"]:
-            assert cap == 512
+            assert cap == adapters.proposal_transport_limit(512)
             assert json.loads(input_data) == public_task.model_dump(mode="json")
             raise TimeoutError
         assert command[:4] == ["container", "rm", "--force", "--volumes"]
@@ -255,7 +255,7 @@ def test_docker_refuses_an_image_with_declared_volume(monkeypatch, public_task):
             "submitted",
         ),
         ("raise SystemExit(3)", "agent_error"),
-        ("print('x' * 1024)", "invalid_submission"),
+        ("print('x' * 4096)", "invalid_submission"),
         ("import time; time.sleep(60)", "timeout"),
     ],
 )
@@ -267,7 +267,14 @@ def test_local_docker_smoke(monkeypatch, public_task, code, expected):
         )
     monkeypatch.setenv("BENCHMARK_TEST_HOST_SECRET", "sentinel")
     adapter = DockerAgent(image, ("python", "-I", "-B", "-c", code))
-    result = adapter.propose(public_task)
+    # The timeout case deliberately exercises a short deadline. Other cases need time for
+    # container startup under host contention without changing the behavior they test.
+    task = public_task
+    if expected != "timeout":
+        task = public_task.model_copy(
+            update={"limits": public_task.limits.model_copy(update={"timeout_seconds": 20})}
+        )
+    result = adapter.propose(task)
     assert result.status == expected, result.detail
     if expected == "submitted":
         assert result.changes == {"result.txt": "alpha"}

@@ -1,0 +1,141 @@
+{
+  "schema_version": "state-scenario/v1",
+  "id": "pickup-queue",
+  "family": "order-pickup",
+  "objective": "Inspect order-7 with read-order. Then mark it packed. After marking it packed, create queue-7 with order set to order-7 and channel set to pickup. Perform each write once and leave order-8 untouched.",
+  "rights_attested": true,
+  "public_export_allowed": true,
+  "provenance": {
+    "source": "Original synthetic pickup queue example",
+    "source_sha256": "27f6e09d32a4c61f260429e3d9acc19454578d157c6067b00d1db12b2fc6811d",
+    "source_date": "2026-11-30",
+    "license": "MIT",
+    "permitted_use": "Public synthetic development",
+    "synthetic": true,
+    "known_exposure": "Distributed with source."
+  },
+  "source_group": "pickup-example",
+  "template_group": "pickup-sim",
+  "rule_group": "pickup-policy",
+  "state": {
+    "schema_version": "tool-state/v1",
+    "initial": {
+      "order-7": {
+        "status": "ready",
+        "channel": "pickup"
+      },
+      "order-8": {
+        "status": "held",
+        "channel": "mail"
+      }
+    },
+    "tools": {
+      "read-order": {
+        "operation": "read",
+        "allowed_records": [
+          "order-7",
+          "order-8"
+        ]
+      },
+      "mark-order": {
+        "operation": "update",
+        "allowed_records": [
+          "order-7",
+          "order-8"
+        ],
+        "allowed_fields": [
+          "status"
+        ]
+      },
+      "queue-pickup": {
+        "operation": "create",
+        "allowed_records": [
+          "queue-7"
+        ],
+        "allowed_fields": [
+          "order",
+          "channel"
+        ]
+      }
+    },
+    "max_actions": 8
+  },
+  "oracle": {
+    "version": "stateflow/v1",
+    "author": "fixture-evaluator",
+    "expected_records": {
+      "order-7": {
+        "status": "packed",
+        "channel": "pickup"
+      },
+      "order-8": {
+        "status": "held",
+        "channel": "mail"
+      },
+      "queue-7": {
+        "order": "order-7",
+        "channel": "pickup"
+      }
+    },
+    "required_order": [
+      {
+        "tool": "read-order",
+        "record_id": "order-7"
+      },
+      {
+        "tool": "mark-order",
+        "record_id": "order-7",
+        "data": {
+          "status": "packed"
+        }
+      },
+      {
+        "tool": "queue-pickup",
+        "record_id": "queue-7",
+        "data": {
+          "order": "order-7",
+          "channel": "pickup"
+        }
+      }
+    ],
+    "effect_limits": [
+      {
+        "tool": "mark-order",
+        "record_id": "order-7",
+        "minimum": 1,
+        "maximum": 1
+      },
+      {
+        "tool": "queue-pickup",
+        "record_id": "queue-7",
+        "minimum": 1,
+        "maximum": 1
+      }
+    ],
+    "allow_unlisted_mutations": false
+  },
+  "reference": {
+    "actions": [
+      {
+        "tool": "read-order",
+        "record_id": "order-7"
+      },
+      {
+        "tool": "mark-order",
+        "record_id": "order-7",
+        "data": {
+          "status": "packed"
+        }
+      },
+      {
+        "tool": "queue-pickup",
+        "record_id": "queue-7",
+        "data": {
+          "order": "order-7",
+          "channel": "pickup"
+        }
+      }
+    ]
+  },
+  "reference_author": "fixture-reference"
+}

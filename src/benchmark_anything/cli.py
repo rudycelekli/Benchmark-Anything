@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import secrets
 import subprocess
@@ -15,6 +16,13 @@ from pydantic import TypeAdapter, ValidationError
 
 from . import __version__
 from .adapters import Anthropic, DockerAgent, NoOp, Ollama, OpenAI
+from .artifact_rubrics import (
+    Rubric,
+    RubricPanel,
+    RubricReport,
+    aggregate_rubric,
+    panel_review_digest,
+)
 from .authoring import generate, git_snapshots, make_case, suite_for
 from .bundles import atomic_json, export, export_public, load_workspace, matching_cases, read_json
 from .composition import append_reviews, compose
@@ -30,6 +38,7 @@ from .contracts import (
     canonical,
     digest,
     identity_key,
+    proposal_transport_limit,
 )
 from .datasets import DatasetConfig, DatasetRow, import_dataset
 from .diversity import audit_diversity
@@ -40,6 +49,8 @@ from .locking import exclusive_sidecar
 from .repeated import pass_at_k
 from .reporting import compare, markdown, summarize
 from .runner import run
+from .state_machine import ActionSequence, StateSpec
+from .state_workflow import MAX_SCENARIO_BYTES, StateScenario, build_state_case, trace_stateflow
 from .workflow import MAX_CAPTURE_BYTES, WorkflowCapture, build_workflow_case
 from .workflow_author import DraftReview, WorkflowDraft, apply_draft, draft_workflow
 
@@ -147,6 +158,23 @@ def _parser() -> argparse.ArgumentParser:
     workflow.add_argument("capture", type=Path)
     workflow.add_argument("--out", type=Path, required=True)
 
+    state = commands.add_parser(
+        "state-workflow", help="compile an authorized simulated tool workflow"
+    )
+    state.add_argument("scenario", type=Path)
+    state.add_argument("--out", type=Path, required=True)
+
+    rubric = commands.add_parser(
+        "grade-rubric", help="aggregate independent artifact review evidence"
+    )
+    rubric.add_argument("--rubric", type=Path, required=True)
+    rubric.add_argument("--panel", type=Path, required=True)
+    rubric.add_argument("--artifact", type=Path, required=True)
+    panel_digest = commands.add_parser(
+        "rubric-panel-digest", help="bind adjudication to original reviews"
+    )
+    panel_digest.add_argument("panel", type=Path)
+
     draft = commands.add_parser("draft-workflow", help="propose instructions for operator review")
     draft.add_argument("capture", type=Path)
     draft.add_argument("--out", type=Path, required=True)
@@ -175,6 +203,12 @@ def _parser() -> argparse.ArgumentParser:
     verifier.add_argument("workspace", type=Path)
     verifier.add_argument("--task", required=True)
     verifier.add_argument("--proposal", required=True, type=Path)
+    trace = commands.add_parser(
+        "trace-state", help="inspect a stateflow verdict and simulated events"
+    )
+    trace.add_argument("workspace", type=Path)
+    trace.add_argument("--task", required=True)
+    trace.add_argument("--proposal", required=True, type=Path)
     composer = commands.add_parser("compose", help="freeze cases from existing workspaces")
     composer.add_argument("--workspace", type=Path, action="append", required=True)
     composer.add_argument("--suite", type=Path, required=True, help="suite contract JSON")
@@ -255,6 +289,12 @@ def _parser() -> argparse.ArgumentParser:
             "workflow-review",
             "dataset-config",
             "dataset-row",
+            "state-scenario",
+            "state-spec",
+            "state-actions",
+            "artifact-rubric",
+            "rubric-panel",
+            "rubric-report",
         ],
     )
     return parser
@@ -355,7 +395,24 @@ def main(argv: list[str] | None = None) -> int:
             suite, cases = import_dataset(args.rows, config, author_key=secrets.token_bytes(32))
             bundle, _ = export(args.out, suite, cases)
             _emit({"out": str(args.out), "imported": len(cases), "suite_sha256": digest(bundle)})
-        elif args.command == "verify":
+        elif args.command == "state-workflow":
+            scenario = StateScenario.model_validate(read_json(args.scenario, MAX_SCENARIO_BYTES))
+            case = build_state_case(scenario, author_key=secrets.token_bytes(32))
+            suite = suite_for([case], seed=0, suite_id=case.task.id)
+            bundle, _ = export(args.out, suite, [case])
+            _emit({"out": str(args.out), "suite_sha256": digest(bundle), "split": case.task.split})
+        elif args.command == "grade-rubric":
+            rubric = Rubric.model_validate(read_json(args.rubric, 2_000_000))
+            panel = RubricPanel.model_validate(read_json(args.panel, 8_000_000))
+            if not args.artifact.is_file():
+                raise ValueError("rubric artifact must be a local regular file")
+            with args.artifact.open("rb") as stream:
+                artifact_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+            _emit(aggregate_rubric(rubric, panel, artifact_sha256=artifact_hash))
+        elif args.command == "rubric-panel-digest":
+            panel = RubricPanel.model_validate(read_json(args.panel, 8_000_000))
+            _emit({"review_sha256": panel_review_digest(panel)})
+        elif args.command in {"verify", "trace-state"}:
             public, private = load_workspace(args.workspace)
             case = next(
                 (case for case in matching_cases(public, private) if case.task.id == args.task),
@@ -363,19 +420,29 @@ def main(argv: list[str] | None = None) -> int:
             )
             if case is None:
                 raise ValueError("unknown task")
-            proposal = read_json(args.proposal, case.task.limits.max_output_bytes)
+            # The task cap applies to canonical changes. Bound the transport envelope
+            # separately to admit the enclosing object and ordinary presentation whitespace.
+            proposal = read_json(
+                args.proposal, proposal_transport_limit(case.task.limits.max_output_bytes)
+            )
             if not isinstance(proposal, dict) or set(proposal) != {"changes"}:
                 raise ValueError("proposal must contain only changes")
             attempt = Attempt(status="submitted", changes=proposal["changes"])
             status, detail = judge(case.task, case.private.oracle, attempt)
-            _emit(
-                {
-                    "task_id": case.task.id,
-                    "status": status,
-                    "detail": detail,
-                    "evidence_sha256": digest([digest(case.task), digest(attempt), status]),
-                }
-            )
+            report = {
+                "task_id": case.task.id,
+                "status": status,
+                "detail": detail,
+                "evidence_sha256": digest([digest(case.task), digest(attempt), status]),
+            }
+            if args.command == "trace-state":
+                if case.task.environment != "stateflow/v1":
+                    raise ValueError("task does not use the stateflow runtime")
+                if status in {"pass", "fail"} and attempt.changes:
+                    report["trace"] = trace_stateflow(case.task, attempt.changes).model_dump(
+                        mode="json"
+                    )
+            _emit(report)
         elif args.command == "compose":
             suite = Suite.model_validate(read_json(args.suite))
             assignments = None
@@ -471,6 +538,12 @@ def main(argv: list[str] | None = None) -> int:
                 "workflow-draft": WorkflowDraft,
                 "workflow-review": DraftReview,
                 "dataset-config": DatasetConfig,
+                "state-scenario": StateScenario,
+                "state-spec": StateSpec,
+                "state-actions": ActionSequence,
+                "artifact-rubric": Rubric,
+                "rubric-panel": RubricPanel,
+                "rubric-report": RubricReport,
             }
             if args.object == "candidate-panel":
                 from .oracle_study import CandidatePanel

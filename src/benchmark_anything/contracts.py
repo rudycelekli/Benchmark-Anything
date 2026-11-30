@@ -11,7 +11,15 @@ from pathlib import PurePosixPath
 from typing import Annotated, Literal
 from unicodedata import normalize
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 
 def nonblank(value: str) -> str:
@@ -61,6 +69,11 @@ def strict_json(text: str | bytes) -> object:
         parse_constant=finite_float,
         parse_float=finite_float,
     )
+
+
+def proposal_transport_limit(max_change_bytes: int) -> int:
+    """Bound encoded framing separately from the canonical change budget."""
+    return 2 * max_change_bytes + 1024
 
 
 def canonical_chunks(value: object) -> Iterator[bytes]:
@@ -143,7 +156,7 @@ class PublicTask(Contract):
     family: Slug
     split: Split
     prompt: Text
-    environment: Literal["text-tree/v1", "json-answer/v1"]
+    environment: Literal["text-tree/v1", "json-answer/v1", "stateflow/v1"]
     inputs: dict[str, str]
     permitted_actions: list[Literal["write", "delete"]]
     limits: Limits
@@ -153,6 +166,20 @@ class PublicTask(Contract):
 
     @model_validator(mode="after")
     def answer_contract(self) -> PublicTask:
+        if self.environment == "stateflow/v1":
+            if (
+                set(self.inputs) != {"workflow.json"}
+                or self.permitted_actions != ["write"]
+                or self.domain != "file-workflow"
+            ):
+                raise ValueError("stateflow tasks require workflow.json and write permission")
+            from .state_machine import StateSpec
+
+            try:
+                StateSpec.model_validate(strict_json(self.inputs["workflow.json"]))
+            except (ValueError, RecursionError):
+                raise ValueError("invalid public stateflow specification") from None
+            return self
         if self.environment != "json-answer/v1":
             return self
         if (
@@ -206,7 +233,7 @@ class Suite(Contract):
     split_policy: Text
     allowed_tools: Annotated[list[Text], Field(min_length=1)]
     scoring_rules: Text
-    oracle_version: Literal["text-tree/v1"]
+    oracle_version: Literal["text-tree/v1", "stateflow/v1", "mixed/v1"]
     provenance: Text
     limitations: Annotated[list[Text], Field(min_length=1)]
     primary_metric: Literal["pass@1"]
@@ -240,12 +267,65 @@ class Oracle(Contract):
         return self
 
 
+class StateMilestone(Contract):
+    tool: Slug
+    record_id: Slug
+    data: dict[Slug, JsonValue] | None = None
+
+
+class StateEffectLimit(Contract):
+    tool: Slug
+    record_id: Slug
+    minimum: Annotated[int, Field(ge=0, le=256)]
+    maximum: Annotated[int, Field(ge=0, le=256)]
+
+    @model_validator(mode="after")
+    def ordered_bounds(self) -> StateEffectLimit:
+        if self.minimum > self.maximum:
+            raise ValueError("effect bounds are reversed")
+        return self
+
+
+class StateOracle(Contract):
+    version: Literal["stateflow/v1"]
+    expected_records: Annotated[dict[Slug, dict[Slug, JsonValue]], Field(max_length=256)]
+    required_order: Annotated[list[StateMilestone], Field(max_length=256)] = Field(
+        default_factory=list
+    )
+    effect_limits: Annotated[list[StateEffectLimit], Field(max_length=256)] = Field(
+        default_factory=list
+    )
+    allow_unlisted_mutations: bool = False
+    author: Text
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> StateOracle:
+        identities = {(entry.tool, entry.record_id) for entry in self.effect_limits}
+        if len(identities) != len(self.effect_limits):
+            raise ValueError("effect limits must have unique tool and record pairs")
+        if len(canonical(self)) > MAX_TREE_BYTES:
+            raise ValueError("stateflow oracle exceeds size limit")
+        return self
+
+
+TaskOracle = Annotated[Oracle | StateOracle, Field(discriminator="version")]
+
+
+def oracle_profile(tasks: list[PublicTask]) -> Literal["text-tree/v1", "stateflow/v1", "mixed/v1"]:
+    environments = {task.environment == "stateflow/v1" for task in tasks}
+    if environments == {True}:
+        return "stateflow/v1"
+    if True in environments:
+        return "mixed/v1"
+    return "text-tree/v1"
+
+
 class PrivateTask(Contract):
     task_id: Slug
     source_group: Slug
     template_group: Slug
     rule_group: Slug
-    oracle: Oracle
+    oracle: TaskOracle
     oracle_salt: Digest
     witness: Witness
     witness_salt: Digest
