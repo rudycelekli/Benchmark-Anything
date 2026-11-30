@@ -41,6 +41,7 @@ from .contracts import (
     proposal_transport_limit,
 )
 from .datasets import DatasetConfig, DatasetRow, import_dataset
+from .demo import run_demo
 from .diversity import audit_diversity
 from .evaluator import audit, judge
 from .governance import ReleaseEvidence
@@ -125,6 +126,10 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="benchmark-anything", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
+
+    demo = commands.add_parser("demo", help="try an offline benchmark bundled in the wheel")
+    demo.add_argument("--out", type=Path, help="optionally export a demo workspace")
+    demo.add_argument("--format", choices=["text", "json"], default="text")
 
     generation = commands.add_parser("generate", help="generate synthetic development fixtures")
     generation.add_argument("--out", type=Path, required=True)
@@ -366,7 +371,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
-        if args.command == "generate":
+        if args.command == "demo":
+            report = run_demo(args.out)
+            if args.format == "json":
+                _emit(report)
+            else:
+                print("BenchmarkAnything offline demo")
+                for name, outcome in report["results"].items():
+                    print(
+                        f"{name.replace('_', ' ')}  {outcome['status'].upper()}  {outcome['detail']}"
+                    )
+                print(
+                    "Same final state for all three attempts"
+                    if report["same_terminal_state"]
+                    else "Terminal states differed"
+                )
+                if args.out:
+                    print(f"Workspace saved to {args.out}")
+            return 0 if report["verified"] else 1
+        elif args.command == "generate":
             suite, cases = generate(seed=args.seed, per_family=args.per_family)
             export(args.out, suite, cases)
             _emit({"out": str(args.out), "generated": len(cases), "split": "development"})

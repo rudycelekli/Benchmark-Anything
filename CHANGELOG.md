@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0a1
+
+- Bundle an offline demo in the Python distribution.
+- Add an exact-tag release workflow with distribution checks, a clean wheel install, and
+  checksum verification before PyPI publishing.
+
 ## 0.4.0
 
 - Add offline stateflow benchmarks for scoped read, create, update and delete actions.
