@@ -45,10 +45,41 @@ independence against candidate, oracle and witness authors. The operator authent
 If a review contradicts a control's declared polarity, the audit preserves that disagreement
 and treats the control as an abstention until it can be adjudicated.
 
+## Run a two-reviewer panel
+
+Send the same packet to both reviewers separately. Each reviewer returns a complete
+`blind-review-labels` ballot. The audit checks both packet digests and compares declared
+identities with the candidate, witness and oracle authors. Store the original ballots
+with the plan and protect all review files.
+
+```sh
+benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
+  --labels FIRST.json SECOND.json > PRELIMINARY.json
+benchmark-anything schema blind-review-adjudication
+benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
+  --labels FIRST.json SECOND.json --adjudication RESOLUTION.json > FINAL.json
+```
+
+The preliminary report counts disagreements and abstentions. To adjudicate, give a third
+independent person the original blinded packet and the labels and rationales for unresolved
+candidates. Keep the oracle report out of their review materials. Their resolution refers
+to the packet digest and both original ballot digests and covers exactly the candidates that
+disagreed or had an abstention. A resolution can still record an abstention. It cannot
+overwrite a conclusive agreement. A control whose reviewed label contradicts the planned
+polarity is separately flagged and excluded from conclusive scoring.
+
+The final report keeps both original labels and rationales alongside the resolution. It
+reports raw agreement and Cohen's kappa for conclusive paired ratings before adjudication.
+The label matrix includes abstentions. Kappa is unavailable when the paired labels provide
+no variation to estimate agreement beyond chance. The report withholds confidence bounds on
+evaluator error while any candidate label remains unresolved. Authenticate the identities and
+document real-world independence and sample design in the study record.
+
 ## Reproduce a scoring gap
 
 ```sh
 python scripts/demo_blind_review.py
+python scripts/demo_blind_review.py --panel
 ```
 
 The script checks three hand-authored submissions for the public artifact scenario. A complete
@@ -57,7 +88,10 @@ phrase passed even though the prompt also asks for a brief handoff. That disagre
 accept** under the synthetic label. The example rule set checks for a literal phrase and cannot
 establish whether the handoff conveys the required information. The three labels are test fixtures.
 They support a regression claim about the audit path and a concrete coverage finding, with no
-population error-rate estimate.
+population error-rate estimate. The panel variant adds a synthetic second reviewer who
+disagrees on the phrase-only submission. The preliminary report abstains on that case.
+An independent fixture adjudication resolves it as incomplete, exposing the false accept
+while preserving the original disagreement.
 
 ## Next qualification gate
 

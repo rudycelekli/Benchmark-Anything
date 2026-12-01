@@ -121,3 +121,110 @@ def test_audit_preserves_control_label_disagreement_as_an_abstention(review):
     ]
     assert report["controls"]["negative-control"]["abstained"] == 1
     assert report["confusion"]["true_reject"] == 0
+
+
+def _panel_fixture(review, *, sampling="independent-candidates"):
+    from benchmark_anything.blind_review import BlindAdjudication
+
+    workspace, public, private, _, plan, _, first = review
+    plan = plan.model_copy(update={"sampling": sampling}, deep=True)
+    packet = make_review_packet(public, private, plan)
+    first = first.model_copy(update={"packet_sha256": packet["packet_sha256"]}, deep=True)
+    second = first.model_copy(update={"reviewer": "reviewer-two"}, deep=True)
+    disputed = next(ref for ref, content in packet["candidates"].items() if not content["changes"])
+    second.labels[disputed].label = "valid"
+    adjudication = BlindAdjudication(
+        schema_version="blind-review-adjudication/v1",
+        packet_sha256=packet["packet_sha256"],
+        ballot_sha256=[digest(second), digest(first)],
+        adjudicator="independent-adjudicator",
+        labels={disputed: first.labels[disputed]},
+    )
+    return workspace, public, private, plan, first, second, adjudication, disputed
+
+
+def test_panel_withholds_disputed_rows_and_preserves_raw_agreement(review):
+    from benchmark_anything.blind_review import audit_blind_panel
+
+    _, public, private, plan, first, second, adjudication, disputed = _panel_fixture(review)
+    preliminary = audit_blind_panel(public, private, plan, second, first)
+    summary = preliminary["blinded_panel"]
+    assert summary["agreement"]["observed_agreement"] == 0.5
+    assert summary["agreement"]["cohen_kappa"] == 0
+    assert summary["required_adjudication"] == summary["unresolved_after_adjudication"] == 1
+    assert preliminary["confusion"]["abstain"] == 1
+    assert summary["declared_sampling"] == "independent-candidates"
+    assert summary["inference_withheld"]
+    assert preliminary["interval_method"] is None
+
+    final = audit_blind_panel(public, private, plan, first, second, adjudication)
+    assert final["blinded_panel"]["agreement"] == summary["agreement"]
+    assert final["blinded_panel"]["unresolved_after_adjudication"] == 0
+    assert final["confusion"]["true_accept"] == final["confusion"]["true_reject"] == 1
+    assert not final["blinded_panel"]["inference_withheld"]
+    resolved = next(
+        row for row in final["blinded_panel"]["outcomes"] if row["candidate"] == disputed
+    )
+    assert {item["label"] for item in resolved["original_labels"]} == {"valid", "invalid"}
+    assert resolved["source"] == "adjudication"
+    assert resolved["final_review"]["label"] == "invalid"
+
+
+def test_panel_rejects_identity_overlap_and_stale_adjudication(review):
+    from benchmark_anything.blind_review import audit_blind_panel
+
+    _, public, private, plan, first, second, adjudication, _ = _panel_fixture(review)
+    with pytest.raises(ValueError, match="two distinct reviewers"):
+        audit_blind_panel(public, private, plan, first, first)
+    with pytest.raises(ValueError, match="two distinct reviewers"):
+        audit_blind_panel(
+            public, private, plan, first, second.model_copy(update={"reviewer": "private-author"})
+        )
+    with pytest.raises(ValueError, match="adjudicator must differ"):
+        audit_blind_panel(
+            public,
+            private,
+            plan,
+            first,
+            second,
+            adjudication.model_copy(update={"adjudicator": first.reviewer}),
+        )
+    changed = second.model_copy(deep=True)
+    next(iter(changed.labels.values())).rationale = "An altered rationale."
+    with pytest.raises(ValueError, match="different packet or original ballots"):
+        audit_blind_panel(public, private, plan, first, changed, adjudication)
+    changed_adjudication = adjudication.model_copy(deep=True)
+    changed_adjudication.labels = dict(first.labels)
+    with pytest.raises(ValueError, match="exactly the unresolved"):
+        audit_blind_panel(public, private, plan, first, second, changed_adjudication)
+
+
+def test_panel_cli_keeps_both_ballots_and_adjudication(review, tmp_path, capsys):
+    workspace, _, _, plan, first, second, adjudication, _ = _panel_fixture(review)
+    arguments = (
+        ("plan.json", plan),
+        ("first.json", first),
+        ("second.json", second),
+        ("adjudication.json", adjudication),
+    )
+    for path, record in arguments:
+        (tmp_path / path).write_bytes(canonical(record))
+    assert (
+        main(
+            [
+                "audit-blind-panel",
+                str(workspace),
+                "--plan",
+                str(tmp_path / "plan.json"),
+                "--labels",
+                str(tmp_path / "first.json"),
+                str(tmp_path / "second.json"),
+                "--adjudication",
+                str(tmp_path / "adjudication.json"),
+            ]
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert set(report["blinded_panel"]["ballot_sha256"]) == {digest(first), digest(second)}
+    assert report["blinded_panel"]["adjudication_sha256"] == digest(adjudication)

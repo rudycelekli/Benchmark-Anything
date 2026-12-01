@@ -8,7 +8,17 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from .bundles import PrivateBundle, PublicBundle, matching_cases
-from .contracts import Attempt, Contract, Digest, Slug, Text, canonical, digest
+from .contracts import (
+    Attempt,
+    BenchmarkCase,
+    Contract,
+    Digest,
+    Slug,
+    Text,
+    canonical,
+    digest,
+    identity_key,
+)
 from .oracle_study import (
     CandidateKind,
     CandidatePanel,
@@ -103,22 +113,33 @@ def make_review_packet(public: PublicBundle, private: PrivateBundle, plan: Blind
     return {"packet_sha256": digest(packet), **packet}
 
 
-def audit_blind_review(
-    public: PublicBundle, private: PrivateBundle, plan: BlindReviewPlan, labels: BlindReviewLabels
-) -> dict:
+def _validate_labels(
+    labels: BlindReviewLabels, packet_sha256: str, proposals: dict[str, ReviewProposal]
+) -> BlindReviewLabels:
     labels = BlindReviewLabels.model_validate(labels.model_dump(mode="python"))
-    packet, cases, proposals = _packet(public, private, plan)
-    if labels.packet_sha256 != digest(packet):
+    if labels.packet_sha256 != packet_sha256:
         raise ValueError("review labels belong to a different packet")
     if labels.labels.keys() != proposals.keys():
         raise ValueError("review labels must cover every packet candidate exactly once")
+    return labels
 
+
+def _audit_decisions(
+    public: PublicBundle,
+    private: PrivateBundle,
+    plan: BlindReviewPlan,
+    cases: dict[str, BenchmarkCase],
+    proposals: dict[str, ReviewProposal],
+    decisions: dict[str, tuple[str, ReviewLabel]],
+    *,
+    withhold_on_abstention: bool = False,
+) -> tuple[dict, list[dict]]:
     equivalence = {"valid": "equivalent", "invalid": "non-equivalent", "abstain": "unresolved"}
     candidates = []
     control_conflicts = []
     for review_id, proposal in proposals.items():
         case = cases[proposal.task_id]
-        decision = labels.labels[review_id]
+        reviewer, decision = decisions[review_id]
         label = decision.label
         expected = {"positive-control": "valid", "negative-control": "invalid"}.get(proposal.kind)
         if expected is not None and label not in (expected, "abstain"):
@@ -133,7 +154,7 @@ def audit_blind_review(
                 task_digest=digest(case.task),
                 case_digest=digest(case),
                 candidate_author=proposal.candidate_author,
-                reviewer=labels.reviewer,
+                reviewer=reviewer,
                 kind=proposal.kind,
                 label=label,
                 critical=proposal.critical and label != "valid",
@@ -145,16 +166,157 @@ def audit_blind_review(
     panel = CandidatePanel(
         panel_id=plan.panel_id,
         suite_digest=plan.suite_digest,
-        sampling=plan.sampling,
+        sampling=(
+            "curated"
+            if withhold_on_abstention and any(row.label == "abstain" for row in candidates)
+            else plan.sampling
+        ),
         sampling_plan=plan.sampling_plan,
         review_protocol=plan.review_protocol,
         candidates=candidates,
     )
+    return audit_study(public, private, panel), control_conflicts
+
+
+def audit_blind_review(
+    public: PublicBundle, private: PrivateBundle, plan: BlindReviewPlan, labels: BlindReviewLabels
+) -> dict:
+    packet, cases, proposals = _packet(public, private, plan)
+    labels = _validate_labels(labels, digest(packet), proposals)
+    report, control_conflicts = _audit_decisions(
+        public,
+        private,
+        plan,
+        cases,
+        proposals,
+        {ref: (labels.reviewer, decision) for ref, decision in labels.labels.items()},
+    )
     return {
-        **audit_study(public, private, panel),
+        **report,
         "blinded_review": {
             "packet_sha256": labels.packet_sha256,
             "labels_sha256": digest(labels),
             "control_label_conflicts": control_conflicts,
+        },
+    }
+
+
+class BlindAdjudication(Contract):
+    schema_version: Literal["blind-review-adjudication/v1"]
+    packet_sha256: Digest
+    ballot_sha256: Annotated[list[Digest], Field(min_length=2, max_length=2)]
+    adjudicator: Text
+    labels: Annotated[dict[Digest, ReviewLabel], Field(min_length=1, max_length=10_000)]
+
+
+def _agreement(matrix: dict[str, dict[str, int]]) -> dict:
+    labels = ("valid", "invalid")
+    total = sum(matrix[a][b] for a in labels for b in labels)
+    agreed = sum(matrix[label][label] for label in labels)
+    # Calculate chance agreement in counts to keep the degenerate check exact.
+    expected = sum(
+        sum(matrix[a][b] for b in labels) * sum(matrix[b][a] for b in labels) for a in labels
+    )
+    scale = total**2 - expected
+    return {
+        "conclusive_pairs": total,
+        "conclusive_agreements": agreed,
+        "observed_agreement": agreed / total if total else None,
+        "cohen_kappa": (agreed * total - expected) / scale if scale else None,
+        "label_matrix": matrix,
+    }
+
+
+def audit_blind_panel(
+    public: PublicBundle,
+    private: PrivateBundle,
+    plan: BlindReviewPlan,
+    first: BlindReviewLabels,
+    second: BlindReviewLabels,
+    adjudication: BlindAdjudication | None = None,
+) -> dict:
+    """Measure agreement before adjudication and audit only resolved labels."""
+    packet, cases, proposals = _packet(public, private, plan)
+    packet_sha256 = digest(packet)
+    ballots = sorted(
+        [_validate_labels(item, packet_sha256, proposals) for item in (first, second)],
+        key=lambda item: identity_key(item.reviewer),
+    )
+    left, right = ballots
+    reviewers = {identity_key(item.reviewer) for item in ballots}
+    authors = {
+        identity_key(author)
+        for proposal in proposals.values()
+        for author in (
+            proposal.candidate_author,
+            cases[proposal.task_id].private.oracle.author,
+            cases[proposal.task_id].private.witness.author,
+        )
+    }
+    if len(reviewers) != 2 or reviewers & authors:
+        raise ValueError("panel requires two distinct reviewers independent of the authors")
+
+    ballot_digests = [digest(item) for item in ballots]
+    pending = {
+        ref
+        for ref in proposals
+        if left.labels[ref].label != right.labels[ref].label or left.labels[ref].label == "abstain"
+    }
+    if adjudication is not None:
+        adjudication = BlindAdjudication.model_validate(adjudication.model_dump(mode="python"))
+        if identity_key(adjudication.adjudicator) in (reviewers | authors):
+            raise ValueError("adjudicator must differ from both reviewers and the authors")
+        if adjudication.packet_sha256 != packet_sha256 or sorted(
+            adjudication.ballot_sha256
+        ) != sorted(ballot_digests):
+            raise ValueError("adjudication belongs to a different packet or original ballots")
+        if adjudication.labels.keys() != pending:
+            raise ValueError("adjudication must cover exactly the unresolved candidates")
+
+    labels = ("valid", "invalid", "abstain")
+    matrix = {a: dict.fromkeys(labels, 0) for a in labels}
+    outcomes = []
+    decisions = {}
+    for ref in sorted(proposals):
+        a, b = left.labels[ref], right.labels[ref]
+        matrix[a.label][b.label] += 1
+        if ref not in pending:
+            reviewer, decision = left.reviewer, a
+            source = "agreement"
+        elif adjudication is None:
+            reviewer = left.reviewer
+            decision = ReviewLabel(label="abstain", rationale="Independent review unresolved.")
+            source = "unresolved"
+        else:
+            reviewer, decision = adjudication.adjudicator, adjudication.labels[ref]
+            source = "adjudication"
+        decisions[ref] = (reviewer, decision)
+        outcomes.append(
+            {
+                "candidate": ref,
+                "original_labels": [a.model_dump(), b.model_dump()],
+                "final_review": decision.model_dump(),
+                "source": source,
+            }
+        )
+
+    report, conflicts = _audit_decisions(
+        public, private, plan, cases, proposals, decisions, withhold_on_abstention=True
+    )
+    return {
+        **report,
+        "blinded_panel": {
+            "packet_sha256": packet_sha256,
+            "reviewers": [item.reviewer for item in ballots],
+            "ballot_sha256": ballot_digests,
+            "adjudicator": adjudication.adjudicator if adjudication else None,
+            "adjudication_sha256": digest(adjudication) if adjudication else None,
+            "agreement": _agreement(matrix),
+            "required_adjudication": len(pending),
+            "declared_sampling": plan.sampling,
+            "inference_withheld": plan.sampling != report["sampling"],
+            "unresolved_after_adjudication": report["confusion"]["abstain"],
+            "control_label_conflicts": conflicts,
+            "outcomes": outcomes,
         },
     }

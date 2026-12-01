@@ -1,13 +1,16 @@
 """Reproduce a known scoring gap on the public synthetic artifact example."""
 
+import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from benchmark_anything.artifact_workflow import ArtifactScenario, build_artifact_case
 from benchmark_anything.authoring import suite_for
 from benchmark_anything.blind_review import (
+    BlindAdjudication,
     BlindReviewLabels,
     BlindReviewPlan,
+    audit_blind_panel,
     audit_blind_review,
     make_review_packet,
 )
@@ -17,7 +20,7 @@ from benchmark_anything.contracts import canonical, digest
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "artifact-delivery.json"
 
 
-def demo() -> dict:
+def demo(*, panel: bool = False) -> dict:
     scenario = ArtifactScenario.model_validate(read_json(EXAMPLE))
     case = build_artifact_case(scenario, author_key=b"public-blind-review-demo-key-v1!")
     suite = suite_for([case], seed=0, suite_id="blind-review-demo")
@@ -72,7 +75,30 @@ def demo() -> dict:
                 "labels": labels,
             }
         )
-        report = audit_blind_review(public, private, plan, decisions)
+        if panel:
+            disputed = next(
+                ref
+                for ref, entry in packet["candidates"].items()
+                if entry["changes"] == proposals["phrase-only"]
+            )
+            other = decisions.model_copy(update={"reviewer": "second-fixture-reviewer"}, deep=True)
+            other.labels[disputed].label = "valid"
+            other.labels[disputed].rationale = "The phrase was treated as sufficient."
+            preliminary = audit_blind_panel(public, private, plan, decisions, other)
+            resolution = BlindAdjudication(
+                schema_version="blind-review-adjudication/v1",
+                packet_sha256=packet["packet_sha256"],
+                ballot_sha256=[digest(decisions), digest(other)],
+                adjudicator="fixture-adjudicator",
+                labels={disputed: decisions.labels[disputed]},
+            )
+            report = audit_blind_panel(public, private, plan, decisions, other, resolution)
+            assert preliminary["confusion"]["abstain"] == 1
+            assert preliminary["confusion"]["false_accept"] == 0
+            assert report["blinded_panel"]["agreement"] == preliminary["blinded_panel"]["agreement"]
+            report["synthetic_preliminary_confusion"] = preliminary["confusion"]
+        else:
+            report = audit_blind_review(public, private, plan, decisions)
     assert report["confusion"] == {
         "true_accept": 1,
         "false_reject": 0,
@@ -84,4 +110,8 @@ def demo() -> dict:
 
 
 if __name__ == "__main__":
-    print(canonical(demo()).decode())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--panel", action="store_true", help="exercise two ballots and adjudication"
+    )
+    print(canonical(demo(panel=parser.parse_args().panel)).decode())

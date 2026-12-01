@@ -267,6 +267,12 @@ def _parser() -> argparse.ArgumentParser:
     blinded.add_argument("--plan", type=Path, required=True)
     blinded.add_argument("--labels", type=Path, required=True)
 
+    panel = commands.add_parser("audit-blind-panel", help="audit two blinded reviewer ballots")
+    panel.add_argument("workspace", type=Path)
+    panel.add_argument("--plan", type=Path, required=True)
+    panel.add_argument("--labels", type=Path, nargs=2, required=True)
+    panel.add_argument("--adjudication", type=Path)
+
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
     reproducibility.add_argument("--run", type=Path, required=True)
@@ -319,6 +325,7 @@ def _parser() -> argparse.ArgumentParser:
             "candidate-panel",
             "blind-review-plan",
             "blind-review-labels",
+            "blind-review-adjudication",
             "workflow-capture",
             "workflow-draft",
             "workflow-review",
@@ -541,10 +548,12 @@ def main(argv: list[str] | None = None) -> int:
             public, private = load_workspace(args.workspace)
             panel = CandidatePanel.model_validate(read_json(args.panel))
             _emit(audit_study(public, private, panel))
-        elif args.command in {"oracle-review-packet", "audit-blind-review"}:
+        elif args.command in {"oracle-review-packet", "audit-blind-review", "audit-blind-panel"}:
             from .blind_review import (
+                BlindAdjudication,
                 BlindReviewLabels,
                 BlindReviewPlan,
+                audit_blind_panel,
                 audit_blind_review,
                 make_review_packet,
             )
@@ -553,9 +562,19 @@ def main(argv: list[str] | None = None) -> int:
             plan = BlindReviewPlan.model_validate(read_json(args.plan))
             if args.command == "oracle-review-packet":
                 _emit(make_review_packet(public, private, plan))
-            else:
+            elif args.command == "audit-blind-review":
                 labels = BlindReviewLabels.model_validate(read_json(args.labels))
                 _emit(audit_blind_review(public, private, plan, labels))
+            else:
+                first, second = (
+                    BlindReviewLabels.model_validate(read_json(path)) for path in args.labels
+                )
+                adjudication = (
+                    BlindAdjudication.model_validate(read_json(args.adjudication))
+                    if args.adjudication
+                    else None
+                )
+                _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
         elif args.command == "replay":
             public, private = load_workspace(args.workspace)
             run_record = Run.model_validate(read_json(args.run))
@@ -626,11 +645,19 @@ def main(argv: list[str] | None = None) -> int:
                 "rubric-panel": RubricPanel,
                 "rubric-report": RubricReport,
             }
-            if args.object in {"blind-review-plan", "blind-review-labels"}:
-                from .blind_review import BlindReviewLabels, BlindReviewPlan
+            if args.object in {
+                "blind-review-plan",
+                "blind-review-labels",
+                "blind-review-adjudication",
+            }:
+                from .blind_review import BlindAdjudication, BlindReviewLabels, BlindReviewPlan
 
                 models.update(
-                    {"blind-review-plan": BlindReviewPlan, "blind-review-labels": BlindReviewLabels}
+                    {
+                        "blind-review-plan": BlindReviewPlan,
+                        "blind-review-labels": BlindReviewLabels,
+                        "blind-review-adjudication": BlindAdjudication,
+                    }
                 )
             if args.object == "candidate-panel":
                 from .oracle_study import CandidatePanel

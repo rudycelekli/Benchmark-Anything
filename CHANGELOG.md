@@ -2,6 +2,8 @@
 
 ## Unreleased (0.5.0a4)
 
+- Add dual blinded ballots, immutable adjudication bindings and pre-adjudication agreement metrics.
+
 - Add packet-bound blinded evaluator reviews and a reproducible artifact scoring-gap example.
 
 ## 0.5.0a3
