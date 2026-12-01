@@ -281,13 +281,14 @@ def make_adjudication_packet(
             **candidate,
             "original_labels": [ballot.labels[ref].model_dump(mode="json") for ballot in ballots],
         }
-    return {
+    projection = {
         "schema_version": "blind-adjudication-packet/v1",
         "packet_sha256": packet_sha256,
         "ballot_sha256": [digest(ballot) for ballot in ballots],
         "tasks": tasks,
         "candidates": candidates,
     }
+    return {"projection_sha256": digest(projection), **projection}
 
 
 def audit_blind_panel(

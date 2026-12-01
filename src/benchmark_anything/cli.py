@@ -286,7 +286,7 @@ def _parser() -> argparse.ArgumentParser:
     packet.add_argument("--plan", type=Path, required=True)
 
     review_page = commands.add_parser(
-        "oracle-review-page", help="render a blinded review packet as an offline ballot page"
+        "oracle-review-page", help="render a blinded review or adjudication packet for offline use"
     )
     review_page.add_argument("packet", type=Path)
     review_page.add_argument("--out", type=Path, required=True)

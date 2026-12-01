@@ -293,6 +293,9 @@ def test_adjudication_packet_projects_disputes_without_running_evaluator(
     assert {item["label"] for item in case["original_labels"]} == {"invalid", "valid"}
     assert result["packet_sha256"] == adjudication.packet_sha256
     assert set(result["ballot_sha256"]) == set(adjudication.ballot_sha256)
+    assert result["projection_sha256"] == digest(
+        {key: value for key, value in result.items() if key != "projection_sha256"}
+    )
     payload = canonical(result).decode()
     for hidden in (
         first.reviewer,
@@ -325,10 +328,37 @@ def test_adjudication_packet_projects_disputes_without_running_evaluator(
     assert json.loads(capsys.readouterr().out) == result
 
 
-def test_adjudication_packet_contains_no_task_data_when_reviews_agree(review):
+def test_adjudication_packet_contains_no_task_data_when_reviews_agree(review, tmp_path):
     from benchmark_anything.blind_review import make_adjudication_packet
 
     _, public, private, plan, first, _, _, _ = _panel_fixture(review)
     second = first.model_copy(update={"reviewer": "second-reviewer"}, deep=True)
     packet = make_adjudication_packet(public, private, plan, first, second)
     assert packet["candidates"] == packet["tasks"] == {}
+    source = tmp_path / "empty.json"
+    source.write_bytes(canonical(packet))
+    output = tmp_path / "review.html"
+    assert main(["oracle-review-page", str(source), "--out", str(output)]) == 2
+    assert not output.exists()
+
+
+def test_adjudication_page_preserves_choices_and_checks_projection_digest(review, tmp_path):
+    from benchmark_anything.blind_review import make_adjudication_packet
+
+    _, public, private, plan, first, second, _, disputed = _panel_fixture(review)
+    packet = make_adjudication_packet(public, private, plan, first, second)
+    source = tmp_path / "disputes.json"
+    output = tmp_path / "resolve.html"
+    source.write_bytes(canonical(packet))
+    assert main(["oracle-review-page", str(source), "--out", str(output)]) == 0
+    embedded = re.search(
+        r'<script type="application/json" id="packet">(.*?)</script>',
+        output.read_text(encoding="utf-8"),
+    )
+    assert embedded is not None
+    assert json.loads(embedded[1]) == packet
+    packet["candidates"][disputed]["original_labels"][0]["rationale"] = "Changed in transit."
+    source.write_bytes(canonical(packet))
+    second_output = tmp_path / "changed.html"
+    assert main(["oracle-review-page", str(source), "--out", str(second_output)]) == 2
+    assert not second_output.exists()

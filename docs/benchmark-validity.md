@@ -63,17 +63,21 @@ benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json > PRELIMINARY.json
 benchmark-anything oracle-adjudication-packet WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json > DISPUTES.json
+benchmark-anything oracle-review-page DISPUTES.json --out RESOLVE.html
 benchmark-anything schema blind-review-adjudication
 benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json --adjudication RESOLUTION.json > FINAL.json
 ```
 
 The preliminary report counts disagreements and abstentions and stays private. Share
-`DISPUTES.json` with the independent adjudicator. This command creates an anonymous packet
+`RESOLVE.html` or `DISPUTES.json` with the independent adjudicator. The projection creates an anonymous packet
 only for unresolved proposals and the task inputs needed to decide them. It runs no grading
 and omits declared identities, control flags, witness references and evaluator outcomes.
 Review free-text inputs, proposals and rationales for identifying details before sharing.
-An empty packet means there are no disagreements or abstentions to adjudicate.
+An empty packet means there are no disagreements or abstentions to adjudicate. The page
+checks the adjudication projection digest when it is generated, shows the two original
+decisions and rationales, and exports a resolution bound to the original packet and ballots.
+Regenerate older dispute packets with the current CLI to include the projection digest.
 
 The resolution refers to the packet and ballot digests listed in `DISPUTES.json`. It covers
 exactly the candidates that disagreed or had an abstention. A resolution can still record an abstention. It cannot
@@ -95,6 +99,8 @@ Open `review.html` locally and download a practice ballot.
 ```sh
 python scripts/demo_blind_review.py --packet > review-packet.json
 benchmark-anything oracle-review-page review-packet.json --out review.html
+python scripts/demo_blind_review.py --disputes > disputes.json
+benchmark-anything oracle-review-page disputes.json --out resolve.html
 ```
 
 To see how the grader and the synthetic fixture labels disagree, run:

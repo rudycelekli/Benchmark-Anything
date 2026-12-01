@@ -14,6 +14,7 @@ from benchmark_anything.blind_review import (
     BlindReviewPlan,
     audit_blind_panel,
     audit_blind_review,
+    make_adjudication_packet,
     make_review_packet,
 )
 from benchmark_anything.bundles import export, read_json
@@ -152,6 +153,8 @@ def demo(*, mode: str = "single") -> dict:
             other = decisions.model_copy(update={"reviewer": "second-fixture-reviewer"}, deep=True)
             other.labels[disputed].label = "valid"
             other.labels[disputed].rationale = "The phrase was treated as sufficient."
+            if mode == "disputes":
+                return make_adjudication_packet(public, private, plan, decisions, other)
             preliminary = audit_blind_panel(public, private, plan, decisions, other)
             resolution = BlindAdjudication(
                 schema_version="blind-review-adjudication/v1",
@@ -217,6 +220,9 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--panel", action="store_true", help="exercise two ballots and adjudication")
     mode.add_argument("--packet", action="store_true", help="export an unlabeled practice packet")
+    mode.add_argument(
+        "--disputes", action="store_true", help="export a practice adjudication packet"
+    )
     mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
     mode.add_argument("--gate", action="store_true", help="exercise a registered promotion gate")
     mode.add_argument(
