@@ -94,3 +94,16 @@ def test_capture_refuses_file_and_ancestor_symlinks(tmp_path, snapshots):
         capture_files(before, after, config)
     with pytest.raises(ValueError, match="symlinks"):
         capture_files(before, after, config.model_copy(update={"paths": ["linked/private.txt"]}))
+
+
+def test_file_identity_uses_common_birth_timestamp_when_available():
+    from types import SimpleNamespace
+
+    from benchmark_anything.file_capture import _fingerprint
+
+    common = {"st_size": 10, "st_ino": 42, "st_dev": 3, "st_mtime_ns": 108}
+    path_attributes = SimpleNamespace(**common, st_ctime_ns=2, st_birthtime_ns=2)
+    descriptor_attributes = SimpleNamespace(**common, st_ctime_ns=11, st_birthtime_ns=2)
+    assert _fingerprint(path_attributes) == _fingerprint(descriptor_attributes)
+    descriptor_attributes.st_size = 12
+    assert _fingerprint(path_attributes) != _fingerprint(descriptor_attributes)

@@ -37,7 +37,10 @@ def _link_or_reparse(entry: os.stat_result) -> bool:
 
 
 def _fingerprint(entry: os.stat_result) -> tuple:
-    return (entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
+    # Windows reports creation time via lstat() and change time via fstat()
+    # for st_ctime_ns on recent CPython. Compare the common birth time there.
+    stable_time = getattr(entry, "st_birthtime_ns", entry.st_ctime_ns)
+    return (entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, stable_time)
 
 
 def _selected_file(root: Path, path: str) -> tuple[Path, os.stat_result] | None:
@@ -85,6 +88,8 @@ def _snapshot(directory: Path, paths: list[str]) -> dict[str, str]:
             current is None
             or _fingerprint(final) != _fingerprint(initial)
             or _fingerprint(current[1]) != _fingerprint(initial)
+            or final.st_ctime_ns != opened.st_ctime_ns
+            or current[1].st_ctime_ns != initial.st_ctime_ns
             or len(data) != initial.st_size
         ):
             raise ValueError("selected snapshot file changed while reading")
