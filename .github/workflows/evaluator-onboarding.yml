@@ -1,0 +1,117 @@
+name: Evaluator onboarding rehearsal
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Start runner timing
+        run: python -c 'import time; print(time.monotonic())' > "$RUNNER_TEMP/benchmark-onboarding-start"
+      - name: Fetch the pinned synthetic fixture author
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: rudycelekli/Benchmark-Anything
+          ref: 2fca1bbfd159b91943bd82cc57d0aa91664b4cb5
+          path: fixture-author
+          persist-credentials: false
+      - name: Prepare the synthetic evaluator fixture
+        run: |
+          python -m venv "$RUNNER_TEMP/fixture-author"
+          python="$RUNNER_TEMP/fixture-author/bin/python"
+          "$python" -I -m pip --isolated --disable-pip-version-check install \
+            --require-hashes --only-binary=:all: \
+            -r fixture-author/scripts/action-runtime.txt -r fixture-author/scripts/action-build.txt
+          "$python" -I -m pip --isolated --disable-pip-version-check install \
+            --no-deps --no-build-isolation ./fixture-author
+          "$python" -I -m benchmark_anything ci-demo --out "evaluator fixture"
+      - name: Run the pinned evaluator Action
+        id: positive
+        uses: rudycelekli/Benchmark-Anything@2fca1bbfd159b91943bd82cc57d0aa91664b4cb5
+        with:
+          workspace: evaluator fixture/workspace
+          manifest: evaluator fixture/manifest.json
+          report-path: reports/expected.json
+      - name: Confirm the first CI verdict and prepare a negative control
+        env:
+          BA_PASSED: ${{ steps.positive.outputs.passed }}
+          BA_CHECKED: ${{ steps.positive.outputs.checked }}
+          BA_MATCHED: ${{ steps.positive.outputs.matched }}
+          BA_RUNTIME_LOCK: ${{ steps.positive.outputs.runtime-lock-sha256 }}
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          import platform
+          import time
+          from pathlib import Path
+
+          fixture = Path("evaluator fixture")
+          expected = json.loads(Path("reports/expected.json").read_bytes())
+          assert expected == json.loads((fixture / "report.json").read_bytes())
+          assert os.environ["BA_PASSED"] == "true"
+          assert os.environ["BA_CHECKED"] == os.environ["BA_MATCHED"] == "6"
+          lock = Path("fixture-author/scripts/action-runtime.txt").read_bytes()
+          assert os.environ["BA_RUNTIME_LOCK"] == hashlib.sha256(lock).hexdigest()
+          started = Path(os.environ["RUNNER_TEMP"]) / "benchmark-onboarding-start"
+          receipt = {
+              "schema_version": "synthetic-onboarding-receipt/v1",
+              "action_commit": "2fca1bbfd159b91943bd82cc57d0aa91664b4cb5",
+              "first_verified_check_seconds": round(time.monotonic() - float(started.read_text()), 1),
+              "timing_scope": "Runner after Python setup through the first verified Action result",
+              "python_version": platform.python_version(),
+              "runner_os": os.environ["RUNNER_OS"],
+              "runtime_lock_sha256": os.environ["BA_RUNTIME_LOCK"],
+              "workflow_run": os.environ["GITHUB_RUN_ID"],
+              "workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "package_version": expected["package_version"],
+              "suite_sha256": expected["suite_sha256"],
+              "manifest_sha256": expected["manifest_sha256"],
+              "checked": expected["checked"],
+              "matched": expected["matched"],
+          }
+          Path("reports/onboarding.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          manifest = json.loads((fixture / "manifest.json").read_bytes())
+          row = next(row for row in manifest["checks"] if row["id"] == "duplicate-update")
+          row["expected"] = "pass"
+          (fixture / "drift.json").write_text(json.dumps(manifest))
+      - name: Check that a deliberately wrong expectation fails
+        id: negative
+        continue-on-error: true
+        uses: rudycelekli/Benchmark-Anything@2fca1bbfd159b91943bd82cc57d0aa91664b4cb5
+        with:
+          workspace: evaluator fixture/workspace
+          manifest: evaluator fixture/drift.json
+          report-path: reports/drift.json
+      - name: Verify that the failure report was retained
+        env:
+          BA_NEGATIVE_OUTCOME: ${{ steps.negative.outcome }}
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          assert os.environ["BA_NEGATIVE_OUTCOME"] == "failure"
+          drift = json.loads(Path("reports/drift.json").read_bytes())
+          assert drift["passed"] is False and drift["matched"] == 5 and drift["checked"] == 6
+          assert drift["mismatches"] == ["duplicate-update"]
+          receipt = Path("reports/onboarding.json")
+          record = json.loads(receipt.read_bytes())
+          receipt.write_text(json.dumps({**record, "negative_control_rejected": True}, indent=2) + "\n")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              print("### Synthetic evaluator onboarding", file=summary)
+              print("The pinned Action matched all 6 verdicts and rejected deliberate drift.", file=summary)
+              print(f"Runner time to first verified result was {record['first_verified_check_seconds']} s following Python setup.", file=summary)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: synthetic-onboarding-reports
+          path: reports/*.json
+          if-no-files-found: error

@@ -130,6 +130,16 @@ different scoring policies on the same labeled submissions, use `compare-oracles
 
 ### Use the GitHub Action
 
+For a first run without supplying any files, copy the
+[onboarding rehearsal](../.github/workflows/evaluator-onboarding.yml) into your repository's
+`.github/workflows/` directory and run **Evaluator onboarding rehearsal** from the Actions tab.
+It fetches a pinned synthetic fixture author, calls the pinned Action, and checks that a
+deliberately incorrect expectation fails. The run publishes synthetic verdict reports and
+runner time from Python setup to the first verified Action result. Queue time and human setup
+are outside that measurement.
+
+### Run your own checks
+
 Copy this workflow to `.github/workflows/evaluator-regression.yml` in a repository
 authorized to store or retrieve your evaluator files. Prepare the workspace and manifest
 with the commands above and place them at the paths below. For a private fixture stored
