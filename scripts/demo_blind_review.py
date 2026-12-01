@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from benchmark_anything.artifact_checks import TextContains
 from benchmark_anything.artifact_workflow import ArtifactScenario, build_artifact_case
 from benchmark_anything.authoring import suite_for
 from benchmark_anything.blind_review import (
@@ -16,11 +17,12 @@ from benchmark_anything.blind_review import (
 )
 from benchmark_anything.bundles import export, read_json
 from benchmark_anything.contracts import canonical, digest
+from benchmark_anything.oracle_comparison import compare_oracles
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "artifact-delivery.json"
 
 
-def demo(*, panel: bool = False) -> dict:
+def demo(*, panel: bool = False, comparison: bool = False) -> dict:
     scenario = ArtifactScenario.model_validate(read_json(EXAMPLE))
     case = build_artifact_case(scenario, author_key=b"public-blind-review-demo-key-v1!")
     suite = suite_for([case], seed=0, suite_id="blind-review-demo")
@@ -75,7 +77,7 @@ def demo(*, panel: bool = False) -> dict:
                 "labels": labels,
             }
         )
-        if panel:
+        if panel or comparison:
             disputed = next(
                 ref
                 for ref, entry in packet["candidates"].items()
@@ -92,6 +94,29 @@ def demo(*, panel: bool = False) -> dict:
                 adjudicator="fixture-adjudicator",
                 labels={disputed: decisions.labels[disputed]},
             )
+            if comparison:
+                extra_rule = TextContains(
+                    kind="text-contains", path="handoff.md", needle="records the reviewed samples"
+                )
+                oracle = scenario.oracle.model_copy(
+                    update={"rules": [*scenario.oracle.rules, extra_rule]}
+                )
+                revised = build_artifact_case(
+                    scenario.model_copy(update={"oracle": oracle}),
+                    author_key=b"public-blind-review-demo-key-v1!",
+                )
+                challenger = export(Path(work) / "challenger", suite, [revised])
+                paired = compare_oracles(
+                    (public, private), challenger, plan, decisions, other, resolution
+                )
+                assert paired["transitions"] == {
+                    "both_correct": 1,
+                    "same_error": 0,
+                    "fixed": 1,
+                    "regression": 1,
+                    "abstain": 0,
+                }
+                return paired
             report = audit_blind_panel(public, private, plan, decisions, other, resolution)
             assert preliminary["confusion"]["abstain"] == 1
             assert preliminary["confusion"]["false_accept"] == 0
@@ -111,7 +136,8 @@ def demo(*, panel: bool = False) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--panel", action="store_true", help="exercise two ballots and adjudication"
-    )
-    print(canonical(demo(panel=parser.parse_args().panel)).decode())
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--panel", action="store_true", help="exercise two ballots and adjudication")
+    mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
+    args = parser.parse_args()
+    print(canonical(demo(panel=args.panel, comparison=args.compare)).decode())

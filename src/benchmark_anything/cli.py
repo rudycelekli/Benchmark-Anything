@@ -280,6 +280,16 @@ def _parser() -> argparse.ArgumentParser:
     panel.add_argument("--labels", type=Path, nargs=2, required=True)
     panel.add_argument("--adjudication", type=Path)
 
+    comparison = commands.add_parser(
+        "compare-oracles",
+        help="compare two grading configurations on the same reviewed submissions",
+    )
+    comparison.add_argument("workspace", type=Path, help="baseline workspace that owns the panel")
+    comparison.add_argument("challenger", type=Path)
+    comparison.add_argument("--plan", type=Path, required=True)
+    comparison.add_argument("--labels", type=Path, nargs=2, required=True)
+    comparison.add_argument("--adjudication", type=Path)
+
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
     reproducibility.add_argument("--run", type=Path, required=True)
@@ -560,6 +570,7 @@ def main(argv: list[str] | None = None) -> int:
             "oracle-adjudication-packet",
             "audit-blind-review",
             "audit-blind-panel",
+            "compare-oracles",
         }:
             from .blind_review import (
                 BlindAdjudication,
@@ -590,7 +601,21 @@ def main(argv: list[str] | None = None) -> int:
                         if args.adjudication
                         else None
                     )
-                    _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
+                    if args.command == "compare-oracles":
+                        from .oracle_comparison import compare_oracles
+
+                        _emit(
+                            compare_oracles(
+                                (public, private),
+                                load_workspace(args.challenger),
+                                plan,
+                                first,
+                                second,
+                                adjudication,
+                            )
+                        )
+                    else:
+                        _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
         elif args.command == "replay":
             public, private = load_workspace(args.workspace)
             run_record = Run.model_validate(read_json(args.run))

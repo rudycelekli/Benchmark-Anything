@@ -4,6 +4,7 @@
 
 - Add dual blinded ballots, immutable adjudication bindings and pre-adjudication agreement metrics.
 - Export anonymous adjudication packets for disputed submissions without running the grader.
+- Compare two oracle configurations against the same adjudicated submissions to detect fixes and regressions.
 
 - Add packet-bound blinded evaluator reviews and a reproducible artifact scoring-gap example.
 

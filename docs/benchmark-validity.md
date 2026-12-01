@@ -99,6 +99,29 @@ disagrees on the phrase-only submission. The preliminary report abstains on that
 An independent fixture adjudication resolves it as incomplete, exposing the false accept
 while preserving the original disagreement.
 
+## Compare scoring revisions on the same submissions
+
+Bind the panel to the baseline workspace. Compile the challenger with the same instructions,
+input files, action permissions, budgets and public task metadata. The comparison permits
+different oracle and witness commitments and rejects changes to the rest of each compared task.
+This measures changes in grading policy within the same runtime.
+
+```sh
+benchmark-anything compare-oracles BASELINE CHALLENGER --plan PLAN.json \
+  --labels FIRST.json SECOND.json --adjudication RESOLUTION.json
+python scripts/demo_blind_review.py --compare
+```
+
+Both configurations grade the same submissions against the same resolved labels. The report
+records fixes, regressions, errors that persist, and pairs that both grade correctly. Unresolved
+labels remain unscored on both sides. Treat the paired counts as descriptive and keep protected
+reports private.
+
+The synthetic demo adds a reference-specific phrase requirement to an artifact checker. It
+rejects a previously accepted incomplete handoff but also rejects a valid alternative wording.
+Both graders make one error on the three submissions. The paired report reveals the tradeoff
+that the aggregate count hides.
+
 ## Next qualification gate
 
 On a protected suite of authorized workflows, freeze candidate-generation and sampling plans
