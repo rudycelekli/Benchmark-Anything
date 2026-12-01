@@ -47,10 +47,9 @@ class WorkflowObservation(Contract):
         return files
 
 
-class WorkflowCapture(Contract):
-    """Operator-authored evidence. Intermediate observations are evaluator-only."""
+class WorkflowCaptureSettings(Contract):
+    """Author-owned permissions and task instructions for file observations."""
 
-    schema_version: Literal["workflow-capture/v1"]
     id: Slug
     title: Text
     objective: Text
@@ -59,7 +58,6 @@ class WorkflowCapture(Contract):
     rights_attested: Literal[True]
     public_export_allowed: bool
     split: Split = "development"
-    provenance: Provenance
     source_group: Slug
     template_group: Slug
     rule_group: Slug
@@ -67,7 +65,6 @@ class WorkflowCapture(Contract):
     permitted_actions: Annotated[list[Action], Field(min_length=1, max_length=2)]
     json_paths: list[str] = Field(default_factory=list)
     limits: Limits = Field(default_factory=lambda: DEFAULT_LIMITS.model_copy())
-    observations: Annotated[list[WorkflowObservation], Field(min_length=2, max_length=64)]
 
     @field_validator("rights_attested", mode="before")
     @classmethod
@@ -77,9 +74,23 @@ class WorkflowCapture(Contract):
         return value
 
     @model_validator(mode="after")
-    def valid_sequence(self) -> WorkflowCapture:
+    def valid_permissions(self) -> WorkflowCaptureSettings:
         if not self.public_export_allowed and self.split != "protected":
             raise ValueError("a workflow that cannot be shared must use the protected split")
+        if len(set(self.permitted_actions)) != len(self.permitted_actions):
+            raise ValueError("declared workflow actions must be unique")
+        return self
+
+
+class WorkflowCapture(WorkflowCaptureSettings):
+    """Operator-authored evidence. Intermediate observations are evaluator-only."""
+
+    schema_version: Literal["workflow-capture/v1"]
+    provenance: Provenance
+    observations: Annotated[list[WorkflowObservation], Field(min_length=2, max_length=64)]
+
+    @model_validator(mode="after")
+    def valid_sequence(self) -> WorkflowCapture:
         initial, *intermediate, final = self.observations
         if (
             initial.kind != "initial"
@@ -89,8 +100,6 @@ class WorkflowCapture(Contract):
             raise ValueError("workflow requires one initial and one final observation in order")
         if len({row.id for row in self.observations}) != len(self.observations):
             raise ValueError("observation identifiers must be unique")
-        if len(set(self.permitted_actions)) != len(self.permitted_actions):
-            raise ValueError("declared workflow actions must be unique")
         if initial.files == final.files:
             raise ValueError("the final file state must differ from the initial file state")
 

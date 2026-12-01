@@ -82,6 +82,9 @@ the compile and audit commands as JSON argument lists for scripts and agents.
 
 ## Author a task from a workflow or Git
 
+If your workflow already produced before and after files, [capture the selected paths](docs/workflow-authoring.md#capture-a-real-file-workflow)
+and compile them into a benchmark.
+
 ```sh
 benchmark-anything author --fixture examples/workflow-capture.json --out demo/workflow
 

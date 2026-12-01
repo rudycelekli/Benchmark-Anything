@@ -141,14 +141,17 @@ class Limits(Contract):
     cpus: Annotated[float, Field(gt=0, le=8)]
 
 
-class Provenance(Contract):
+class SourceMetadata(Contract):
     source: Text
-    source_sha256: Digest
     source_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     license: Text
     permitted_use: Text
     synthetic: bool
     known_exposure: Text
+
+
+class Provenance(SourceMetadata):
+    source_sha256: Digest
 
 
 ANSWER_ENVIRONMENTS = frozenset({"json-answer/v1", "json-answer-tolerance/v1"})

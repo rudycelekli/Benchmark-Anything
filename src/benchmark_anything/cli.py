@@ -176,6 +176,12 @@ def _parser() -> argparse.ArgumentParser:
     author.add_argument("--json-path", action="append", default=[])
     author.add_argument("--out", type=Path, required=True)
 
+    capture = commands.add_parser("capture-files", help="record selected before and after files")
+    capture.add_argument("--before", type=Path, required=True)
+    capture.add_argument("--after", type=Path, required=True)
+    capture.add_argument("--config", type=Path, required=True)
+    capture.add_argument("--out", type=Path, required=True)
+
     workflow = commands.add_parser("workflow", help="compile an authorized recorded file workflow")
     workflow.add_argument("capture", type=Path)
     workflow.add_argument("--out", type=Path, required=True)
@@ -379,6 +385,7 @@ def _parser() -> argparse.ArgumentParser:
             "blind-review-labels",
             "blind-review-adjudication",
             "workflow-capture",
+            "file-capture-config",
             "workflow-draft",
             "workflow-review",
             "dataset-config",
@@ -514,6 +521,17 @@ def main(argv: list[str] | None = None) -> int:
                     "repository authoring requires revisions, selected paths, prompt and provenance"
                 )
             _author(args)
+        elif args.command == "capture-files":
+            from .file_capture import FileCaptureConfig, capture_files
+
+            config = FileCaptureConfig.model_validate(read_json(args.config, 250_000))
+            capture = capture_files(args.before, args.after, config)
+            args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with exclusive_sidecar(Path(str(args.out) + ".lock")):
+                if args.out.exists() or args.out.is_symlink():
+                    raise FileExistsError(f"capture destination exists: {args.out}")
+                atomic_json(args.out, capture, limit=MAX_CAPTURE_BYTES)
+            _emit({"out": str(args.out), "capture_sha256": digest(capture)})
         elif args.command in {"workflow", "draft-workflow", "review-draft"}:
             _workflow_command(args, parser)
         elif args.command == "import-dataset":
@@ -790,6 +808,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .external_oracle import ExternalOracleVerdicts
 
                 models["external-oracle-verdicts"] = ExternalOracleVerdicts
+            if args.object == "file-capture-config":
+                from .file_capture import FileCaptureConfig
+
+                models["file-capture-config"] = FileCaptureConfig
             if args.object == "candidate-panel":
                 from .oracle_study import CandidatePanel
 

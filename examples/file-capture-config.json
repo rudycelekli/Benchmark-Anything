@@ -1,0 +1,25 @@
+{
+  "schema_version": "file-capture-config/v1",
+  "id": "csv-count",
+  "title": "Count records from a CLI output",
+  "objective": "Read entries.csv and create report.json with a count of the data rows. Keep entries.csv unchanged.",
+  "domain": "file-workflow",
+  "family": "csv-count",
+  "rights_attested": true,
+  "public_export_allowed": true,
+  "provenance": {
+    "source": "BenchmarkAnything original synthetic CSV example",
+    "source_date": "2026-12-01",
+    "license": "MIT",
+    "permitted_use": "Public synthetic development",
+    "synthetic": true,
+    "known_exposure": "Distributed with source."
+  },
+  "source_group": "csv-count-fixture",
+  "template_group": "csv-count-template",
+  "rule_group": "csv-count-row-total",
+  "capture_author": "BenchmarkAnything example authors",
+  "permitted_actions": ["write"],
+  "json_paths": ["report.json"],
+  "paths": ["entries.csv", "report.json"]
+}

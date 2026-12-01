@@ -36,6 +36,35 @@ that answer through its native structured-output interface. Other adapters can u
 file-change protocol. The exported task excludes reference rows and their raw hashes. Keep
 restricted sources in the protected split and use independent review before launching that split.
 
+## Capture a real file workflow
+
+Given before and after directories, record only the paths declared in a capture configuration.
+Use `benchmark-anything schema file-capture-config` to inspect its fields. The configuration
+states the objective, allowed actions, rights and provenance. Use synthetic or approved files
+and keep the capture with the evaluator because it contains the expected final state.
+
+This example runs a local Python command that counts rows in a CSV file.
+
+```sh
+mkdir -p demo/csv-capture/before demo/csv-capture/after
+printf 'id\n1\n2\n3\n' > demo/csv-capture/before/entries.csv
+cp demo/csv-capture/before/entries.csv demo/csv-capture/after/entries.csv
+python -c 'import csv,json; from pathlib import Path; p=Path("demo/csv-capture/after"); count=len(list(csv.DictReader((p/"entries.csv").read_text().splitlines()))); (p/"report.json").write_text(json.dumps({"count":count}))'
+benchmark-anything capture-files \
+  --before demo/csv-capture/before --after demo/csv-capture/after \
+  --config examples/file-capture-config.json --out demo/csv-capture/capture.json
+benchmark-anything workflow demo/csv-capture/capture.json --out demo/csv-capture/workspace
+benchmark-anything audit demo/csv-capture/workspace
+```
+
+The capture reads two stable snapshots. It executes no commands and collects no unlisted
+files. Select paths relative to the snapshot roots, including unchanged files the agent
+must preserve. Creations and deletions are inferred from selected path presence and must
+fit the configured permissions. Files are bounded UTF-8 text. The capture preserves
+original line endings, refuses selected symlinks, and identifies the initial tree in
+provenance without including a raw digest of the reference output in the public task.
+Use the existing workflow compiler to verify whether the capture can serve as a task.
+
 ## Record and compile a workflow
 
 A capture records explicit source rights, export policy, source provenance, allowed actions,
