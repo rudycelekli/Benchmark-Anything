@@ -225,6 +225,14 @@ def _parser() -> argparse.ArgumentParser:
     verifier.add_argument("workspace", type=Path)
     verifier.add_argument("--task", required=True)
     verifier.add_argument("--proposal", required=True, type=Path)
+    probe = commands.add_parser(
+        "probe-json-layout", help="detect evaluator sensitivity to JSON whitespace"
+    )
+    probe.add_argument("workspace", type=Path)
+    probe.add_argument("--task", required=True)
+    probe.add_argument("--proposal", required=True, type=Path)
+    probe.add_argument("--json-path", dest="json_paths", action="append", required=True)
+    probe.add_argument("--fail-on-flip", action="store_true")
     trace = commands.add_parser(
         "trace-state", help="inspect a stateflow verdict and simulated events"
     )
@@ -522,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "rubric-panel-digest":
             panel = RubricPanel.model_validate(read_json(args.panel, 8_000_000))
             _emit({"review_sha256": panel_review_digest(panel)})
-        elif args.command in {"verify", "trace-state"}:
+        elif args.command in {"verify", "trace-state", "probe-json-layout"}:
             public, private = load_workspace(args.workspace)
             case = next(
                 (case for case in matching_cases(public, private) if case.task.id == args.task),
@@ -538,6 +546,12 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(proposal, dict) or set(proposal) != {"changes"}:
                 raise ValueError("proposal must contain only changes")
             attempt = Attempt(status="submitted", changes=proposal["changes"])
+            if args.command == "probe-json-layout":
+                from .oracle_probe import probe_json_layout
+
+                report = probe_json_layout(case, attempt.changes, args.json_paths)
+                _emit(report)
+                return int(args.fail_on_flip and report["acceptance_flips"] > 0)
             status, detail = judge(case.task, case.private.oracle, attempt)
             report = {
                 "task_id": case.task.id,

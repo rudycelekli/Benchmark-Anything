@@ -2,6 +2,8 @@
 
 ## Unreleased (0.5.0a4)
 
+- Probe JSON whitespace invariance without changing token spellings or rerunning an agent.
+
 - Add dual blinded ballots, immutable adjudication bindings and pre-adjudication agreement metrics.
 - Export anonymous adjudication packets for disputed submissions without running the grader.
 - Compare two oracle configurations against the same adjudicated submissions to detect fixes and regressions.

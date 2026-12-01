@@ -107,7 +107,7 @@ def make_case(
         environment=environment,
         inputs=before,
         permitted_actions=["write", "delete"] if None in changes.values() else ["write"],
-        limits=limits,
+        limits=limits.model_copy(),
         provenance=provenance,
         oracle_ref=commitment(oracle, private.oracle_salt),
         witness_ref=commitment(witness, private.witness_salt),

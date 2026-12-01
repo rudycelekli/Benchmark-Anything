@@ -180,6 +180,31 @@ These are operational decisions about the fixed panel. A preregistered scientifi
 also pins the exact software artifact and sampling design and justifies its coverage and
 uncertainty targets.
 
+## Check a grader for sensitivity to JSON layout
+
+A labeled panel can reveal false accepts and false rejects. A layout probe tests a narrower
+property automatically. Given a submitted proposal, it changes whitespace between JSON tokens
+one file at a time. It preserves key order, array order, string escapes, and numeric spelling,
+including exact decimal digits. It runs without generating another model answer.
+
+```sh
+benchmark-anything probe-json-layout WORKSPACE --task TASK_ID \
+  --proposal PROPOSAL.json --json-path report.json --fail-on-flip
+python scripts/demo_oracle_probe.py
+```
+
+Select written JSON files explicitly. Repeat `--json-path` to cover more than one file.
+The report binds the task and proposals by digest, gives the original and variant verdicts,
+and records variants skipped under the task's output budget. Skips make coverage partial.
+`--fail-on-flip` exits nonzero when a variant crosses the acceptance boundary.
+
+The demo compares two scorers on the same archive-and-index task and proposal. The
+byte-exact scorer rejected both whitespace variants. The structural scorer accepted both.
+The task asks for a JSON object and specifies bytes only for the archived text file. This
+makes a layout flip actionable. A task whose visible requirements specify a canonical byte
+format can legitimately produce flips. The probe is a diagnostic over these transformations
+and provides no population error estimate.
+
 ## Next qualification gate
 
 On a protected suite of authorized workflows, freeze candidate-generation and sampling plans
