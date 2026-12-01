@@ -6,8 +6,9 @@ BenchmarkAnything turns an authorized change into a versioned evaluation task. A
 
 ## Try the offline demo
 
-Install the pinned wheel from the [GitHub alpha](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a3)
-with Python 3.11 or newer.
+Install the [PyPI alpha](https://pypi.org/project/benchmark-anything/0.5.0a3/) with Python
+3.11 or newer. The [GitHub release](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a3) also has
+the wheel, checksums, and demo video.
 
 ```sh
 python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/v0.5.0a3/benchmark_anything-0.5.0a1-py3-none-any.whl
