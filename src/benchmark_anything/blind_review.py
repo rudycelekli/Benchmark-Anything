@@ -227,17 +227,13 @@ def _agreement(matrix: dict[str, dict[str, int]]) -> dict:
     }
 
 
-def audit_blind_panel(
-    public: PublicBundle,
-    private: PrivateBundle,
-    plan: BlindReviewPlan,
+def _original_ballots(
+    packet_sha256: str,
+    cases: dict[str, BenchmarkCase],
+    proposals: dict[str, ReviewProposal],
     first: BlindReviewLabels,
     second: BlindReviewLabels,
-    adjudication: BlindAdjudication | None = None,
-) -> dict:
-    """Measure agreement before adjudication and audit only resolved labels."""
-    packet, cases, proposals = _packet(public, private, plan)
-    packet_sha256 = digest(packet)
+) -> tuple[list[BlindReviewLabels], set[str], set[str]]:
     ballots = sorted(
         [_validate_labels(item, packet_sha256, proposals) for item in (first, second)],
         key=lambda item: identity_key(item.reviewer),
@@ -256,15 +252,63 @@ def audit_blind_panel(
     if len(reviewers) != 2 or reviewers & authors:
         raise ValueError("panel requires two distinct reviewers independent of the authors")
 
-    ballot_digests = [digest(item) for item in ballots]
     pending = {
         ref
         for ref in proposals
         if left.labels[ref].label != right.labels[ref].label or left.labels[ref].label == "abstain"
     }
+    return ballots, reviewers | authors, pending
+
+
+def make_adjudication_packet(
+    public: PublicBundle,
+    private: PrivateBundle,
+    plan: BlindReviewPlan,
+    first: BlindReviewLabels,
+    second: BlindReviewLabels,
+) -> dict:
+    """Project only unsettled submissions and anonymous reviews without evaluating candidates."""
+    packet, cases, proposals = _packet(public, private, plan)
+    packet_sha256 = digest(packet)
+    ballots, _, pending = _original_ballots(packet_sha256, cases, proposals, first, second)
+    candidates = {}
+    tasks = {}
+    for ref in sorted(pending):
+        candidate = packet["candidates"][ref]
+        task_ref = candidate["task"]
+        tasks[task_ref] = packet["tasks"][task_ref]
+        candidates[ref] = {
+            **candidate,
+            "original_labels": [ballot.labels[ref].model_dump(mode="json") for ballot in ballots],
+        }
+    return {
+        "schema_version": "blind-adjudication-packet/v1",
+        "packet_sha256": packet_sha256,
+        "ballot_sha256": [digest(ballot) for ballot in ballots],
+        "tasks": tasks,
+        "candidates": candidates,
+    }
+
+
+def audit_blind_panel(
+    public: PublicBundle,
+    private: PrivateBundle,
+    plan: BlindReviewPlan,
+    first: BlindReviewLabels,
+    second: BlindReviewLabels,
+    adjudication: BlindAdjudication | None = None,
+) -> dict:
+    """Measure agreement before adjudication and audit only resolved labels."""
+    packet, cases, proposals = _packet(public, private, plan)
+    packet_sha256 = digest(packet)
+    ballots, participants, pending = _original_ballots(
+        packet_sha256, cases, proposals, first, second
+    )
+    left, right = ballots
+    ballot_digests = [digest(item) for item in ballots]
     if adjudication is not None:
         adjudication = BlindAdjudication.model_validate(adjudication.model_dump(mode="python"))
-        if identity_key(adjudication.adjudicator) in (reviewers | authors):
+        if identity_key(adjudication.adjudicator) in participants:
             raise ValueError("adjudicator must differ from both reviewers and the authors")
         if adjudication.packet_sha256 != packet_sha256 or sorted(
             adjudication.ballot_sha256

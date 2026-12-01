@@ -55,16 +55,22 @@ with the plan and protect all review files.
 ```sh
 benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json > PRELIMINARY.json
+benchmark-anything oracle-adjudication-packet WORKSPACE --plan PLAN.json \
+  --labels FIRST.json SECOND.json > DISPUTES.json
 benchmark-anything schema blind-review-adjudication
 benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json --adjudication RESOLUTION.json > FINAL.json
 ```
 
-The preliminary report counts disagreements and abstentions. To adjudicate, give a third
-independent person the original blinded packet and the labels and rationales for unresolved
-candidates. Keep the oracle report out of their review materials. Their resolution refers
-to the packet digest and both original ballot digests and covers exactly the candidates that
-disagreed or had an abstention. A resolution can still record an abstention. It cannot
+The preliminary report counts disagreements and abstentions and stays private. Share
+`DISPUTES.json` with the independent adjudicator. This command creates an anonymous packet
+only for unresolved proposals and the task inputs needed to decide them. It runs no grading
+and omits declared identities, control flags, witness references and evaluator outcomes.
+Review free-text inputs, proposals and rationales for identifying details before sharing.
+An empty packet means there are no disagreements or abstentions to adjudicate.
+
+The resolution refers to the packet and ballot digests listed in `DISPUTES.json`. It covers
+exactly the candidates that disagreed or had an abstention. A resolution can still record an abstention. It cannot
 overwrite a conclusive agreement. A control whose reviewed label contradicts the planned
 polarity is separately flagged and excluded from conclusive scoring.
 

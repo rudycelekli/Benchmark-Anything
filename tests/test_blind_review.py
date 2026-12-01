@@ -228,3 +228,64 @@ def test_panel_cli_keeps_both_ballots_and_adjudication(review, tmp_path, capsys)
     report = json.loads(capsys.readouterr().out)
     assert set(report["blinded_panel"]["ballot_sha256"]) == {digest(first), digest(second)}
     assert report["blinded_panel"]["adjudication_sha256"] == digest(adjudication)
+
+
+def test_adjudication_packet_projects_disputes_without_running_evaluator(
+    review, tmp_path, capsys, monkeypatch
+):
+    from benchmark_anything import blind_review
+
+    workspace, public, private, plan, first, second, adjudication, disputed = _panel_fixture(review)
+
+    def reject_scoring(*args, **kwargs):
+        pytest.fail("an adjudication packet must never run the evaluator")
+
+    monkeypatch.setattr(blind_review, "audit_study", reject_scoring)
+    result = blind_review.make_adjudication_packet(public, private, plan, first, second)
+    assert result == blind_review.make_adjudication_packet(public, private, plan, second, first)
+    assert list(result["candidates"]) == [disputed]
+    case = result["candidates"][disputed]
+    assert set(result["tasks"]) == {case["task"]}
+    assert case["changes"] == {}
+    assert {item["label"] for item in case["original_labels"]} == {"invalid", "valid"}
+    assert result["packet_sha256"] == adjudication.packet_sha256
+    assert set(result["ballot_sha256"]) == set(adjudication.ballot_sha256)
+    payload = canonical(result).decode()
+    for hidden in (
+        first.reviewer,
+        second.reviewer,
+        "negative-control",
+        "private-author",
+        "critical",
+        "oracle_status",
+        "oracle_ref",
+        "witness_ref",
+        plan.blinding_key,
+    ):
+        assert hidden not in payload
+    for name, record in [("plan", plan), ("first", first), ("second", second)]:
+        (tmp_path / f"{name}.json").write_bytes(canonical(record))
+    assert (
+        main(
+            [
+                "oracle-adjudication-packet",
+                str(workspace),
+                "--plan",
+                str(tmp_path / "plan.json"),
+                "--labels",
+                str(tmp_path / "first.json"),
+                str(tmp_path / "second.json"),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out) == result
+
+
+def test_adjudication_packet_contains_no_task_data_when_reviews_agree(review):
+    from benchmark_anything.blind_review import make_adjudication_packet
+
+    _, public, private, plan, first, _, _, _ = _panel_fixture(review)
+    second = first.model_copy(update={"reviewer": "second-reviewer"}, deep=True)
+    packet = make_adjudication_packet(public, private, plan, first, second)
+    assert packet["candidates"] == packet["tasks"] == {}
