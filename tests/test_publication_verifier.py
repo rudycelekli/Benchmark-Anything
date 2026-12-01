@@ -87,3 +87,26 @@ def test_checksum_manifest_rejects_duplicate_or_missing_files():
         verifier._manifest(good + good, {WHEEL})
     with pytest.raises(ValueError, match="inventory"):
         verifier._manifest(good, {WHEEL, SDIST})
+
+
+@pytest.mark.parametrize("annotated_target", [COMMIT, "c" * 40])
+def test_resolves_annotated_tag_without_confusing_tag_sha_with_commit(annotated_target):
+    fixtures, download = _fixture()
+    git = f"https://api.github.com/repos/{verifier.REPOSITORY}/git"
+    tag = f"v{VERSION}"
+    tag_sha = "b" * 40
+    fixtures[f"{git}/ref/tags/{tag}"] = json.dumps(
+        {"ref": f"refs/tags/{tag}", "object": {"type": "tag", "sha": tag_sha}}
+    ).encode()
+    fixtures[f"{git}/tags/{tag_sha}"] = json.dumps(
+        {"sha": tag_sha, "tag": tag, "object": {"type": "commit", "sha": annotated_target}}
+    ).encode()
+
+    def smoke(*_, **__):
+        assert annotated_target == COMMIT
+
+    if annotated_target == COMMIT:
+        assert verifier.verify(VERSION, download=download, smoke=smoke)["source_commit"] == COMMIT
+    else:
+        with pytest.raises(ValueError, match="source commit differs"):
+            verifier.verify(VERSION, download=download, smoke=smoke)

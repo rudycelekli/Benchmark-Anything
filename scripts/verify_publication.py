@@ -134,6 +134,16 @@ def verify(version: str, *, pypi: bool = False, download=fetch, smoke=_smoke) ->
     )
     source = download(f"{release}/SOURCE_COMMIT", 256).decode("ascii").strip()
     target = tag_ref.get("object", {})
+    if target.get("type") == "tag":
+        tag_sha = target.get("sha", "")
+        if re.fullmatch(r"[a-f0-9]{40}", tag_sha) is None:
+            raise ValueError("invalid annotated tag object ID")
+        annotation = json.loads(
+            download(f"https://api.github.com/repos/{REPOSITORY}/git/tags/{tag_sha}", 64_000)
+        )
+        if annotation.get("sha") != tag_sha or annotation.get("tag") != tag:
+            raise ValueError("annotated tag object differs from its public reference")
+        target = annotation.get("object", {})
     if (
         re.fullmatch(r"[a-f0-9]{40}", source) is None
         or tag_ref.get("ref") != f"refs/tags/{tag}"

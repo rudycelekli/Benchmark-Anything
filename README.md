@@ -2,19 +2,20 @@
 
 BenchmarkAnything turns an authorized change into a versioned evaluation task. Agents receive instructions and an initial file tree. An evaluator applies the proposed changes and checks the entire final state, including files the agent was supposed to preserve. Witnesses and oracles stay with the evaluator.
 
-**Public alpha · v0.5.0a1.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
+**Public alpha · v0.5.0a3.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
 
 ## Try the offline demo
 
-Install the pinned wheel from the [GitHub alpha](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a1)
+Install the pinned wheel from the [GitHub alpha](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a3)
 with Python 3.11 or newer.
 
 ```sh
-python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/v0.5.0a1/benchmark_anything-0.5.0a1-py3-none-any.whl
+python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/v0.5.0a3/benchmark_anything-0.5.0a1-py3-none-any.whl
 benchmark-anything demo
+benchmark-anything baseline
 ```
 
-The demo verifies three action sequences that reach the same final state. Only the submission
+[Watch the 25-second demo](https://github.com/rudycelekli/Benchmark-Anything/releases/download/v0.5.0a3/benchmarkanything-action-order.mp4). The demo verifies three action sequences that reach the same final state. Only the submission
 that follows the required order and mutation count passes. Run `benchmark-anything demo --out demo/offline`
 to export its synthetic task and evaluator workspace.
 
@@ -50,7 +51,7 @@ The first [public results](docs/results.md) include a 100-task offline sanity ba
 two local models evaluated on the same 11 public synthetic tasks. The results include
 task-level failures and replay receipts.
 
-From a current source install, run the offline baseline without a model, Docker, or credentials.
+From the alpha wheel or a current source install, run the offline baseline without a model, Docker, or credentials.
 
 ```sh
 benchmark-anything baseline

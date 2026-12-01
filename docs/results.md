@@ -15,7 +15,7 @@ Both controls completed with zero invalid submissions, timeouts, agent errors, o
 errors. See the [baseline receipt](evidence/offline-baseline-0.5.0a3.json) for the suite digest,
 family counts and outcome denominators.
 
-Run from a current source install with Python 3.11 or newer. The first command uses temporary
+Run from the [alpha wheel](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a3) or a current source install with Python 3.11 or newer. The first command uses temporary
 storage. The second keeps evidence for an independent replay without calling an agent.
 
 ```sh

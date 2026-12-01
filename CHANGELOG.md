@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.5.0a3)
+## 0.5.0a3
 
 - Add a no-credentials `baseline` command with optional evidence retention and replay.
 - Publish task-level results for the first local-model format study.
