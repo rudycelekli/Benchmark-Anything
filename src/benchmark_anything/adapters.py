@@ -17,7 +17,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, TypeVar
 
-from .contracts import Attempt, Limits, PublicTask, canonical, proposal_transport_limit, strict_json
+from .contracts import (
+    ANSWER_ENVIRONMENTS,
+    Attempt,
+    Limits,
+    PublicTask,
+    canonical,
+    proposal_transport_limit,
+    strict_json,
+)
 
 ModelResult = tuple[str, str, int | None, int | None]
 T = TypeVar("T")
@@ -420,7 +428,7 @@ class Ollama(_Provider):
                 limits=task.limits,
                 output_path="actions.json",
             )
-        if task.environment != "json-answer/v1":
+        if task.environment not in ANSWER_ENVIRONMENTS:
             return super().propose(task)
         question = task.inputs["question.json"]
         contents = strict_json(question)

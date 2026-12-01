@@ -12,11 +12,13 @@ from pathlib import Path
 from .contracts import (
     BenchmarkCase,
     Limits,
+    NumericToleranceRule,
     Oracle,
     PrivateTask,
     Provenance,
     PublicTask,
     Suite,
+    ToleranceOracle,
     Witness,
     canonical,
     digest,
@@ -49,12 +51,30 @@ def make_case(
     witness_changes: dict[str, str | None] | None = None,
     limits: Limits = DEFAULT_LIMITS,
     environment: str = "text-tree/v1",
+    tolerances: dict[str, list[NumericToleranceRule]] | None = None,
 ) -> BenchmarkCase:
     if len(author_key) < 32:
         raise ValueError("author key must contain at least 32 bytes")
-    oracle = Oracle(
-        version="text-tree/v1", expected=after, json_paths=json_paths or [], author=oracle_author
-    )
+    if tolerances is None:
+        oracle = Oracle(
+            version="text-tree/v1",
+            expected=after,
+            json_paths=json_paths or [],
+            author=oracle_author,
+        )
+    else:
+        if environment not in {"text-tree/v1", "json-answer/v1"}:
+            raise ValueError("numeric tolerances require a file-state or JSON answer task")
+        oracle = ToleranceOracle(
+            version="json-tolerance/v1",
+            expected=after,
+            json_paths=json_paths or [],
+            author=oracle_author,
+            tolerances=tolerances,
+        )
+        environment = (
+            "json-answer-tolerance/v1" if environment == "json-answer/v1" else "json-tolerance/v1"
+        )
     changes = {path: content for path, content in after.items() if before.get(path) != content}
     changes.update(dict.fromkeys(set(before) - set(after)))
     if not changes:
@@ -239,13 +259,23 @@ def suite_for(
 
     if oracle == "text-tree/v1":
         return suite
+    if oracle == "json-tolerance/v1":
+        return suite.model_copy(
+            update={
+                "scoring_rules": "Compare marked JSON values under declared decimal tolerances and require exact structure elsewhere.",
+                "limitations": [
+                    "Tolerance rules apply to explicitly selected JSON values.",
+                    "Suite validity requires independent review.",
+                ],
+            }
+        )
     return suite.model_copy(
         update={
             "measured_construct": "Complete a specified task under its declared file or simulated action contract.",
             "population": "Agents that can submit bounded files or ordered tool actions.",
             "scope": "Offline file-state and synthetic tool-state benchmarks.",
             "allowed_tools": ["Read public task inputs and submit the declared artifact."],
-            "scoring_rules": "Apply the per-task oracle. Stateflow may require terminal state, action milestones and effect counts.",
+            "scoring_rules": "Apply the per-task oracle. Stateflow may require order and effect counts. Numeric rules apply only at declared JSON values.",
             "limitations": [
                 "Stateflow replays submitted action sequences without live tool feedback.",
                 "Suite validity requires independent review.",

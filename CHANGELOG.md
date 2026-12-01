@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (0.5.0a2)
+
+- Verify public release checksums and run the demo from a clean install.
+- Import numeric JSON answer benchmarks and score named values with exact-decimal absolute
+  and relative tolerances.
+- Support scoped numeric tolerance rules in file-state tasks and mixed suites.
+
 ## 0.5.0a1
 
 - Bundle an offline demo in the Python distribution.

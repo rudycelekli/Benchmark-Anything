@@ -149,6 +149,10 @@ class Provenance(Contract):
     known_exposure: Text
 
 
+ANSWER_ENVIRONMENTS = frozenset({"json-answer/v1", "json-answer-tolerance/v1"})
+OracleVersion = Literal["text-tree/v1", "json-tolerance/v1", "stateflow/v1"]
+
+
 class PublicTask(Contract):
     schema_version: Literal["1"]
     id: Slug
@@ -156,7 +160,13 @@ class PublicTask(Contract):
     family: Slug
     split: Split
     prompt: Text
-    environment: Literal["text-tree/v1", "json-answer/v1", "stateflow/v1"]
+    environment: Literal[
+        "text-tree/v1",
+        "json-answer/v1",
+        "stateflow/v1",
+        "json-tolerance/v1",
+        "json-answer-tolerance/v1",
+    ]
     inputs: dict[str, str]
     permitted_actions: list[Literal["write", "delete"]]
     limits: Limits
@@ -180,8 +190,13 @@ class PublicTask(Contract):
             except (ValueError, RecursionError):
                 raise ValueError("invalid public stateflow specification") from None
             return self
-        if self.environment != "json-answer/v1":
+        if self.environment not in ANSWER_ENVIRONMENTS:
             return self
+        families = (
+            {"numeric-json"}
+            if self.environment == "json-answer-tolerance/v1"
+            else {"multiple-choice", "exact-string", "structured-json"}
+        )
         if (
             set(self.inputs) != {"question.json"}
             or self.permitted_actions != ["write"]
@@ -194,7 +209,7 @@ class PublicTask(Contract):
             raise ValueError("invalid JSON answer task input") from None
         if (
             not isinstance(question, dict)
-            or self.family not in {"multiple-choice", "exact-string", "structured-json"}
+            or self.family not in families
             or question.get("kind") != self.family
             or not isinstance(question.get("question"), str)
         ):
@@ -233,7 +248,7 @@ class Suite(Contract):
     split_policy: Text
     allowed_tools: Annotated[list[Text], Field(min_length=1)]
     scoring_rules: Text
-    oracle_version: Literal["text-tree/v1", "stateflow/v1", "mixed/v1"]
+    oracle_version: OracleVersion | Literal["mixed/v1"]
     provenance: Text
     limitations: Annotated[list[Text], Field(min_length=1)]
     primary_metric: Literal["pass@1"]
@@ -248,22 +263,67 @@ class Witness(Contract):
     _validate_changes = field_validator("changes")(validate_tree)
 
 
-class Oracle(Contract):
-    version: Literal["text-tree/v1"]
+class FileOracle(Contract):
     # Complete expected terminal state, including files that must stay unchanged.
     expected: dict[str, str]
     json_paths: list[str]
     author: Text
 
     @model_validator(mode="after")
-    def check_tree(self) -> Oracle:
+    def check_tree(self) -> FileOracle:
         validate_tree(self.expected)
         if len(set(self.json_paths)) != len(self.json_paths):
             raise ValueError("duplicate JSON comparison paths")
         for path in self.json_paths:
             if path not in self.expected:
                 raise ValueError("JSON comparison path missing from expected tree")
+        return self
+
+
+class Oracle(FileOracle):
+    version: Literal["text-tree/v1"]
+
+    @model_validator(mode="after")
+    def check_exact_json(self) -> Oracle:
+        for path in self.json_paths:
             strict_json(self.expected[path])
+        return self
+
+
+class NumericToleranceRule(Contract):
+    pointer: Annotated[str, Field(max_length=1024)]
+    absolute: Annotated[str, Field(min_length=1, max_length=300)] = "0"
+    relative: Annotated[str, Field(min_length=1, max_length=300)] = "0"
+
+
+def numeric_rules(rows: list[NumericToleranceRule]) -> dict[str, tuple[str, str]]:
+    return {row.pointer: (row.absolute, row.relative) for row in rows}
+
+
+class ToleranceOracle(FileOracle):
+    version: Literal["json-tolerance/v1"]
+    tolerances: Annotated[
+        dict[str, Annotated[list[NumericToleranceRule], Field(min_length=1, max_length=128)]],
+        Field(min_length=1, max_length=128),
+    ]
+
+    @model_validator(mode="after")
+    def check_tolerance_json(self) -> ToleranceOracle:
+        from .numeric_compare import validate_numeric_reference
+
+        if not self.tolerances.keys() <= set(self.json_paths):
+            raise ValueError("numeric tolerance files must be declared as JSON paths")
+        if sum(map(len, self.tolerances.values())) > 128:
+            raise ValueError("numeric oracle supports up to 128 scoped tolerances")
+        for path in self.json_paths:
+            if path not in self.tolerances:
+                strict_json(self.expected[path])
+                continue
+            rows = self.tolerances[path]
+            rules = numeric_rules(rows)
+            if len(rules) != len(rows):
+                raise ValueError("numeric tolerance pointers must be unique in each file")
+            validate_numeric_reference(self.expected[path], rules)
         return self
 
 
@@ -308,16 +368,22 @@ class StateOracle(Contract):
         return self
 
 
-TaskOracle = Annotated[Oracle | StateOracle, Field(discriminator="version")]
+TaskOracle = Annotated[Oracle | ToleranceOracle | StateOracle, Field(discriminator="version")]
 
 
-def oracle_profile(tasks: list[PublicTask]) -> Literal["text-tree/v1", "stateflow/v1", "mixed/v1"]:
-    environments = {task.environment == "stateflow/v1" for task in tasks}
-    if environments == {True}:
+def task_oracle_version(task: PublicTask) -> OracleVersion:
+    if task.environment == "stateflow/v1":
         return "stateflow/v1"
-    if True in environments:
-        return "mixed/v1"
+    if task.environment in {"json-tolerance/v1", "json-answer-tolerance/v1"}:
+        return "json-tolerance/v1"
     return "text-tree/v1"
+
+
+def oracle_profile(tasks: list[PublicTask]) -> OracleVersion | Literal["mixed/v1"]:
+    versions = {task_oracle_version(task) for task in tasks}
+    if len(versions) > 1:
+        return "mixed/v1"
+    return next(iter(versions), "text-tree/v1")
 
 
 class PrivateTask(Contract):

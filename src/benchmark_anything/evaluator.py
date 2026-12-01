@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 from .contracts import (
+    ANSWER_ENVIRONMENTS,
     Attempt,
     BenchmarkCase,
+    FileOracle,
     PublicTask,
     StateOracle,
     TaskOracle,
+    ToleranceOracle,
     canonical,
     digest,
+    numeric_rules,
     strict_json,
+    task_oracle_version,
     validate_tree,
 )
 
@@ -28,13 +33,13 @@ def bind(case: BenchmarkCase) -> None:
     if task.witness_ref != commitment(private.witness, private.witness_salt):
         raise ValueError(f"{task.id}: witness commitment mismatch")
 
-    if (task.environment == "stateflow/v1") != isinstance(private.oracle, StateOracle):
+    if task_oracle_version(task) != private.oracle.version:
         raise ValueError("task environment and oracle version do not match")
     if isinstance(private.oracle, StateOracle):
         from .state_workflow import validate_state_binding
 
         validate_state_binding(task, private.oracle)
-    if task.environment == "json-answer/v1":
+    if task.environment in ANSWER_ENVIRONMENTS and isinstance(private.oracle, FileOracle):
         if (
             set(private.oracle.expected) != {"question.json", "answer.json"}
             or private.oracle.expected["question.json"] != task.inputs["question.json"]
@@ -43,7 +48,13 @@ def bind(case: BenchmarkCase) -> None:
             raise ValueError(
                 "JSON answer oracle must preserve the question and score only answer.json"
             )
-        answer = strict_json(private.oracle.expected["answer.json"])
+        expected = private.oracle.expected["answer.json"]
+        if isinstance(private.oracle, ToleranceOracle):
+            from .numeric_compare import parse_numeric_json
+
+            answer = parse_numeric_json(expected)
+        else:
+            answer = strict_json(expected)
         if not isinstance(answer, dict) or set(answer) != {"answer"}:
             raise ValueError("JSON answer oracle must expect one answer field")
 
@@ -59,7 +70,7 @@ def judge(task: PublicTask, oracle: TaskOracle, attempt: Attempt) -> tuple[str, 
         validate_tree(attempt.changes)
     except (UnicodeError, ValueError, RecursionError):
         return "invalid_submission", "invalid file map"
-    if (task.environment == "stateflow/v1") != isinstance(oracle, StateOracle):
+    if task_oracle_version(task) != oracle.version:
         raise ValueError("task environment and oracle version do not match")
     if isinstance(oracle, StateOracle):
         from .state_workflow import grade_stateflow
@@ -82,9 +93,17 @@ def judge(task: PublicTask, oracle: TaskOracle, attempt: Attempt) -> tuple[str, 
     if state.keys() != oracle.expected.keys():
         return "fail", "final file inventory differs"
     for path, expected in oracle.expected.items():
-        if not _same_content(state[path], expected, structural=path in oracle.json_paths):
+        if not _same_file(state[path], expected, oracle=oracle, path=path):
             return "fail", "final file content differs"
     return "pass", "required final state verified"
+
+
+def _same_file(first: str, second: str, *, oracle: FileOracle, path: str) -> bool:
+    if isinstance(oracle, ToleranceOracle) and path in oracle.tolerances:
+        from .numeric_compare import match_numeric_json
+
+        return match_numeric_json(first, second, numeric_rules(oracle.tolerances[path]))
+    return _same_content(first, second, structural=path in oracle.json_paths)
 
 
 def _same_content(first: str, second: str, *, structural: bool) -> bool:
@@ -134,9 +153,7 @@ def audit(case: BenchmarkCase) -> dict:
             if (
                 path in task.inputs
                 and path in expected
-                and _same_content(
-                    task.inputs[path], expected[path], structural=path in private.oracle.json_paths
-                )
+                and _same_file(task.inputs[path], expected[path], oracle=private.oracle, path=path)
             ):
                 equivalent.append(name)
             else:

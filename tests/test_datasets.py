@@ -186,4 +186,5 @@ def test_row_schema_declares_supported_discriminators():
         "multiple-choice",
         "exact-string",
         "structured-json",
+        "numeric-json",
     }

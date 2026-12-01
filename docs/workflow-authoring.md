@@ -103,3 +103,36 @@ model/harness identity, exact input and held-out allocations, allowed resources 
 For repeated tests, `pass-at-k` reports both any-success across k attempts and the all-success
 consistency estimator. When exactly k scored attempts are available, the latter measures whether
 all k succeeded. Match the comparison protocol before interpreting a difference.
+
+## Grade numeric results at declared JSON pointers
+
+Use a `numeric-json` row when the scoring policy permits rounding or another measurable
+error on specific numeric fields. Keep the authoritative answer as JSON text in
+`reference_json` so importing the row preserves every digit. Use decimal strings for the
+tolerance values.
+
+```sh
+benchmark-anything import-dataset examples/numeric-answers.jsonl \
+  --config examples/answer-dataset-config.json --out demo/numeric
+benchmark-anything audit demo/numeric
+```
+
+The row's pointers are relative to the value of `answer`. Use `""` for the answer itself,
+`/mean_mm` for a field, or `/readings/0` for an array element. Use the escaping defined by
+[RFC 6901](https://www.rfc-editor.org/rfc/rfc6901).
+
+A numeric value passes when its absolute error is at most the larger of the absolute
+tolerance and the relative tolerance multiplied by the magnitude of the reference value.
+For example, relative tolerance `"0.01"` is one percent. At a zero reference, the absolute
+threshold controls. Every named path must point to a numeric reference value, and all
+thresholds must be nonnegative. Relative tolerance is capped at one.
+
+The evaluator compares exact decimal values at those paths. Units, unlisted fields,
+object keys, array order, file inventory and input preservation still follow their
+declared exact checks. Boolean and string values cannot substitute for a number.
+Reference values stay private. The prompt exposes the applicable tolerance rules.
+Set tolerances from the underlying measurement resolution or accepted domain error
+before comparing systems.
+
+SDK authors can also use `make_case(..., tolerances={"report.json": [NumericToleranceRule(...)]})`
+with `report.json` in `json_paths`. The SDK rule points into the whole file.

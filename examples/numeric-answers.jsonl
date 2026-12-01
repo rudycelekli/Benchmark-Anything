@@ -1,0 +1,1 @@
+{"id":"mean-height","kind":"numeric-json","question":"Return a JSON object with mean_mm equal to the average of 12.341, 12.342, and 12.343, and unit set to mm.","reference_json":"{\"mean_mm\":12.342,\"unit\":\"mm\"}","tolerances":[{"pointer":"/mean_mm","absolute":"0.001","relative":"0"}]}

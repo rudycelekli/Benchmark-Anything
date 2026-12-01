@@ -20,6 +20,7 @@ from .contracts import (
     BenchmarkCase,
     Contract,
     Limits,
+    NumericToleranceRule,
     Provenance,
     Slug,
     Split,
@@ -41,6 +42,10 @@ ANSWER_FILE = "answer.json"
 _RULES = {
     "multiple-choice": 'Set "answer" to the ID of exactly one option from the question file.',
     "exact-string": 'Set "answer" to an exact JSON string. Preserve its case and whitespace.',
+    "numeric-json": (
+        'Set "answer" to the requested JSON value. Match the shape and exact values except '
+        "where a numeric tolerance is declared."
+    ),
     "structured-json": (
         'Set "answer" to the requested JSON value. Object key order and JSON formatting '
         "are ignored. Array order, value types and integer versus decimal forms matter."
@@ -127,11 +132,21 @@ class StructuredJSONRow(Question):
     answer: JsonValue
 
 
+class NumericJSONRow(Question):
+    kind: Literal["numeric-json"]
+    reference_json: Annotated[Text, Field(max_length=32_000)]
+    tolerances: Annotated[list[NumericToleranceRule], Field(min_length=1, max_length=128)]
+
+
 DatasetRow = Annotated[
-    MultipleChoiceRow | ExactStringRow | StructuredJSONRow,
+    MultipleChoiceRow | ExactStringRow | StructuredJSONRow | NumericJSONRow,
     Field(discriminator="kind"),
 ]
 _ROWS = TypeAdapter(DatasetRow)
+
+
+class _ReferenceBudgetError(ValueError):
+    """The expected answer cannot fit under the declared task output budget."""
 
 
 def _make_dataset_case(
@@ -143,9 +158,22 @@ def _make_dataset_case(
     }
     if isinstance(row, MultipleChoiceRow):
         public_question["options"] = [option.model_dump(mode="json") for option in row.options]
-    answer = canonical({"answer": row.answer}).decode()
-    if len(canonical({"changes": {ANSWER_FILE: answer}})) > config.limits.max_output_bytes:
-        raise ValueError("reference answer exceeds the configured output limit")
+    policies = None
+    scoring = _RULES[row.kind]
+    if isinstance(row, NumericJSONRow):
+        answer = '{"answer":' + row.reference_json + "}"
+        policies = {
+            ANSWER_FILE: [
+                rule.model_copy(update={"pointer": "/answer" + rule.pointer})
+                for rule in row.tolerances
+            ]
+        }
+        declared = canonical([rule.model_dump(mode="json") for rule in row.tolerances]).decode()
+        scoring += f" Numeric tolerance rules relative to the answer: {declared}."
+    else:
+        answer = canonical({"answer": row.answer}).decode()
+    if len(canonical({ANSWER_FILE: answer})) > config.limits.max_output_bytes:
+        raise _ReferenceBudgetError("reference answer exceeds the configured output limit")
     inputs = {QUESTION_FILE: canonical(public_question).decode()}
     fields = {
         "source": config.source,
@@ -162,7 +190,7 @@ def _make_dataset_case(
         prompt=(
             f"Read the task data in {QUESTION_FILE} and create {ANSWER_FILE}. "
             'Write one JSON object containing only the key "answer". '
-            f"{_RULES[row.kind]} Leave {QUESTION_FILE} unchanged."
+            f"{scoring} Leave {QUESTION_FILE} unchanged."
         ),
         before=inputs,
         after={**inputs, ANSWER_FILE: answer},
@@ -179,6 +207,7 @@ def _make_dataset_case(
         witness_author=config.reference_author,
         limits=config.limits,
         environment="json-answer/v1",
+        tolerances=policies,
     )
 
 
@@ -217,7 +246,11 @@ def import_dataset(
                 raise ValueError(f"dataset row {row_number} repeats a task ID")
             try:
                 case = _make_dataset_case(row, config, author_key=author_key)
-            except (ValidationError, RecursionError):
+            except _ReferenceBudgetError:
+                raise ValueError(
+                    f"dataset row {row_number} exceeds the configured output limit"
+                ) from None
+            except (ValidationError, ValueError, RecursionError):
                 raise ValueError(
                     f"dataset row {row_number} exceeds the evaluator domain or size constraints"
                 ) from None
@@ -230,6 +263,14 @@ def import_dataset(
     if not cases:
         raise ValueError("dataset must contain at least one row")
     suite = suite_for(cases, seed=config.seed, suite_id=config.id, version=config.version)
+    if any(case.task.family == "numeric-json" for case in cases):
+        return suite.model_copy(
+            update={
+                "measured_construct": "Produce acceptable reference answers for authorized questions under declared scoring rules.",
+                "scope": "Multiple choice, exact string, structured JSON and scoped numeric answer comparisons.",
+                "provenance": "Question projections are public. Salted commitments bind reference answers and rules.",
+            }
+        ), cases
     return suite.model_copy(
         update={
             "measured_construct": (
