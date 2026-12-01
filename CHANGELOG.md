@@ -2,7 +2,7 @@
 
 ## Unreleased (0.5.0a4)
 
-- Add suite-bound evaluator regression checks and exercise them from clean wheels in CI.
+- Add suite-bound evaluator regression checks and a reusable GitHub Action with retained reports.
 
 - Capture explicitly selected text files from before and after directories for workflow compilation.
 

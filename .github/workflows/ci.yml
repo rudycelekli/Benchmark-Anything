@@ -26,44 +26,85 @@ jobs:
       - run: uv run --no-sync ruff format --check src tests examples scripts
       - run: uv run --no-sync pytest -q
       - run: uv build
-      - name: Run the offline baseline and evaluator regression from a clean wheel install
+      - name: Run the offline baseline from a clean wheel install
+        id: build-receipt
         shell: python
         run: |
           import json
+          import os
           import subprocess
           from pathlib import Path
-          from tempfile import TemporaryDirectory
 
           wheel, = Path("dist").glob("*.whl")
-          python = "${{ matrix.python }}"
+          output = subprocess.check_output(
+              [
+                  "uv", "tool", "run", "--isolated", "--python", "${{ matrix.python }}",
+                  "--from", str(wheel.resolve()), "benchmark-anything", "baseline",
+              ],
+              text=True,
+          )
+          report = json.loads(output)
+          assert report["verified"] and report["tasks"] == 100, report
+          print(output)
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as outputs:
+              outputs.write(f"wheel={wheel.as_posix()}\n")
+      - name: Prepare permission-scoped regression fixture
+        run: uv run --no-sync python examples/prepare_ci_fixture.py evaluator-ci-fixture
+      - name: Dogfood the evaluator regression action
+        id: regression
+        uses: ./
+        with:
+          workspace: evaluator-ci-fixture/workspace
+          manifest: evaluator-ci-fixture/manifest.json
+          wheel-path: ${{ steps.build-receipt.outputs.wheel }}
+          report-path: evaluator-ci-fixture/report.json
+      - name: Verify the action outputs
+        shell: python
+        env:
+          BA_CHECKED: ${{ steps.regression.outputs.checked }}
+          BA_MATCHED: ${{ steps.regression.outputs.matched }}
+          BA_PASSED: ${{ steps.regression.outputs.passed }}
+        run: |
+          import os
 
-          def installed(*arguments):
-              output = subprocess.check_output(
-                  [
-                      "uv", "tool", "run", "--isolated", "--python", python,
-                      "--from", str(wheel.resolve()), "benchmark-anything", *arguments,
-                  ],
-                  text=True,
-              )
-              print(output)
-              return json.loads(output)
+          assert os.environ["BA_CHECKED"] == os.environ["BA_MATCHED"] == "6"
+          assert os.environ["BA_PASSED"] == "true"
+      - name: Prepare one deliberate verdict drift
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
 
-          baseline = installed("baseline")
-          assert baseline["verified"] and baseline["tasks"] == 100, baseline
-          with TemporaryDirectory() as work:
-              fixture = Path(work) / "fixture"
-              subprocess.run(
-                  [
-                      "uv", "run", "--no-sync", "python",
-                      "examples/prepare_ci_fixture.py", str(fixture),
-                  ],
-                  check=True,
-              )
-              result = installed(
-                  "check-regression", str(fixture / "workspace"),
-                  "--manifest", str(fixture / "manifest.json"),
-              )
-              assert result["passed"] and result["matched"] == result["checked"] == 6, result
+          directory = Path("evaluator-ci-fixture")
+          manifest = json.loads((directory / "manifest.json").read_text())
+          row = next(row for row in manifest["checks"] if row["id"] == "duplicate-update")
+          row["expected"] = "pass"
+          (directory / "drift.json").write_text(json.dumps(manifest))
+      - name: Verify the action rejects a changed verdict
+        id: drift
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        continue-on-error: true
+        uses: ./
+        with:
+          workspace: evaluator-ci-fixture/workspace
+          manifest: evaluator-ci-fixture/drift.json
+          wheel-path: ${{ steps.build-receipt.outputs.wheel }}
+          report-path: evaluator-ci-fixture/drift-report.json
+      - name: Confirm the deliberate drift failed and retained its report
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        shell: python
+        env:
+          BA_DRIFT_OUTCOME: ${{ steps.drift.outcome }}
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          assert os.environ["BA_DRIFT_OUTCOME"] == "failure"
+          report = json.loads(Path("evaluator-ci-fixture/drift-report.json").read_text())
+          assert report["matched"] == 5 and report["checked"] == 6
+          assert report["mismatches"] == ["duplicate-update"]
 
   docker:
     runs-on: ubuntu-latest

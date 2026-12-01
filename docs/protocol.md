@@ -118,4 +118,25 @@ manifest bound to another suite. Point the command at the same frozen workspace 
 CI run to test software changes against the same scoring policy. To compare two intentionally
 different scoring policies on the same labeled submissions, use `compare-oracles`.
 
-The [package workflow](../.github/workflows/ci.yml) runs the example from a clean wheel.
+### Use the GitHub Action
+
+After checkout and setting up Python 3.11 or newer, call the composite action. Use the
+trusted workspace and manifest prepared by the previous steps in your job.
+
+```yaml
+- name: Check evaluator verdicts
+  uses: rudycelekli/Benchmark-Anything@main
+  with:
+    workspace: evaluator/workspace
+    manifest: evaluator/regression.json
+    report-path: evaluator/report.json
+```
+
+Pin the action to a verified commit for production workflows. It installs the package from
+that revision in an isolated Python environment. Set `wheel-path` to a trusted local wheel
+when the job builds its own candidate distribution. The action writes the report before
+failing on a verdict mismatch. Its outputs give the checked and matched counts and whether
+all checks passed. Keep reports with protected task IDs in authorized storage.
+
+The [package workflow](../.github/workflows/ci.yml) uses this action on its clean wheels.
+It also verifies that a deliberately changed verdict fails the action and retains the report.

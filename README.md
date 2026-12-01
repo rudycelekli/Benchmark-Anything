@@ -66,7 +66,7 @@ The second command saves the workspace, per-attempt evidence, and replay reports
 ## Keep grading stable in CI
 
 The source candidate includes [offline evaluator regression checks](docs/protocol.md#run-evaluator-regression-checks-in-ci).
-Freeze known-good and known-bad submissions and fail a pull request if an expected verdict changes.
+Freeze known-good and known-bad submissions and use the reusable GitHub Action to fail a pull request if an expected verdict changes.
 
 ## Create your first benchmark
 

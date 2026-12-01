@@ -1,0 +1,45 @@
+name: BenchmarkAnything evaluator regression
+description: Regrade a frozen benchmark manifest and fail if an expected verdict changes.
+inputs:
+  workspace:
+    description: Path to the evaluator workspace, including its private bundle.
+    required: true
+  manifest:
+    description: Path to the frozen evaluator regression manifest.
+    required: true
+  report-path:
+    description: New file path for the JSON report, including on verdict drift.
+    default: benchmark-regression.json
+  wheel-path:
+    description: Optional trusted local wheel to test instead of the pinned action source.
+outputs:
+  passed:
+    description: Whether every expected verdict matched.
+    value: ${{ steps.regression.outputs.passed }}
+  checked:
+    description: Count of checked proposals.
+    value: ${{ steps.regression.outputs.checked }}
+  matched:
+    description: Count of matching verdicts.
+    value: ${{ steps.regression.outputs.matched }}
+runs:
+  using: composite
+  steps:
+    - id: regression
+      name: Check frozen evaluator verdicts
+      shell: python
+      env:
+        BA_ACTION_ROOT: ${{ github.action_path }}
+        BA_REGRESSION_WORKSPACE: ${{ inputs.workspace }}
+        BA_REGRESSION_MANIFEST: ${{ inputs.manifest }}
+        BA_REGRESSION_REPORT: ${{ inputs.report-path }}
+        BA_REGRESSION_WHEEL: ${{ inputs.wheel-path }}
+      run: |
+        import os
+        import runpy
+        from pathlib import Path
+
+        runpy.run_path(
+            str(Path(os.environ["BA_ACTION_ROOT"]) / "scripts" / "github_regression_action.py"),
+            run_name="__main__",
+        )
