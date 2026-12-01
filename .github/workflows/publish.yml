@@ -51,6 +51,8 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/alpha-smoke/bin/python" dist/*.whl
           "$RUNNER_TEMP/alpha-smoke/bin/benchmark-anything" demo --format json > "$RUNNER_TEMP/demo.json"
           jq -e '.verified and .same_terminal_state' "$RUNNER_TEMP/demo.json"
+          "$RUNNER_TEMP/alpha-smoke/bin/benchmark-anything" baseline > "$RUNNER_TEMP/baseline.json"
+          jq -e '.verified and .tasks == 100 and .results.noop.replayed == 100 and .results.reference_control.replayed == 100' "$RUNNER_TEMP/baseline.json"
           (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > dist/SOURCE_COMMIT
       - name: Publish GitHub prerelease

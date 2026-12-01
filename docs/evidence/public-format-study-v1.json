@@ -1,0 +1,206 @@
+{
+  "limitations": [
+    "Public synthetic fixtures with one attempt per model per task.",
+    "Tasks exercise different interfaces and share authored templates.",
+    "Hardware, backend state and model load affect latency.",
+    "Authors supplied references and no independent holdout was used."
+  ],
+  "package_version": "0.5.0a3",
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "results": [
+    {
+      "adapter": "ollama:qwen2.5-coder:3b@sha256:f72c60cabf6237b07f6e632b2c48d533cef25eda2efbd34bed21c5e9c01e6225",
+      "latency_seconds": {
+        "attempts": 11,
+        "median": 2.2293886249990464,
+        "p95": 4.690657333499985,
+        "sum": 24.15536912599964
+      },
+      "metrics": {
+        "eligible_task_count": 11,
+        "outcomes": {
+          "agent_error": 0,
+          "fail": 5,
+          "infrastructure_error": 0,
+          "invalid_submission": 0,
+          "pass": 6,
+          "timeout": 0
+        },
+        "pass_at_1": 0.5454545454545454,
+        "pass_count": 6,
+        "task_count": 11
+      },
+      "outcomes": {
+        "aggregation-001": {
+          "detail": "final file content differs",
+          "status": "fail"
+        },
+        "archive-and-index-001": {
+          "detail": "final file inventory differs",
+          "status": "fail"
+        },
+        "artifact-delivery": {
+          "detail": "artifact requirements and write scope verified",
+          "status": "pass"
+        },
+        "choice-city": {
+          "detail": "final file content differs",
+          "status": "fail"
+        },
+        "config-change-001": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "documentation-sync-001": {
+          "detail": "final file content differs",
+          "status": "fail"
+        },
+        "exact-label": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "mean-height": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "normalization-001": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "object-summary": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "pickup-queue": {
+          "detail": "action sequence violated scope or state preconditions",
+          "status": "fail"
+        }
+      },
+      "replay": {
+        "checked": 11,
+        "matched": 11,
+        "mismatches": [],
+        "run_digest": "e091b9ff79adefe8cf3ed6a09942757fa13146605bae7abf5e5b4b8738c38d52",
+        "schema_version": "1",
+        "suite_digest": "a97b93cb997e8626a5afa7f21c680c95701065842d9b78c99c78302510896d43"
+      },
+      "usage": {
+        "cost_usd": null,
+        "input_tokens": {
+          "observed_total": 3804,
+          "reported_task_count": 11
+        },
+        "output_tokens": {
+          "observed_total": 350,
+          "reported_task_count": 11
+        }
+      }
+    },
+    {
+      "adapter": "ollama:qwen3:4b-instruct-2507-q4_K_M@sha256:0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+      "latency_seconds": {
+        "attempts": 11,
+        "median": 3.937896333000026,
+        "p95": 7.699534458000926,
+        "sum": 45.95811287200013
+      },
+      "metrics": {
+        "eligible_task_count": 11,
+        "outcomes": {
+          "agent_error": 0,
+          "fail": 4,
+          "infrastructure_error": 0,
+          "invalid_submission": 2,
+          "pass": 5,
+          "timeout": 0
+        },
+        "pass_at_1": 0.45454545454545453,
+        "pass_count": 5,
+        "task_count": 11
+      },
+      "outcomes": {
+        "aggregation-001": {
+          "detail": "final file inventory differs",
+          "status": "fail"
+        },
+        "archive-and-index-001": {
+          "detail": "malformed proposal JSON",
+          "status": "invalid_submission"
+        },
+        "artifact-delivery": {
+          "detail": "artifact requirements and write scope verified",
+          "status": "pass"
+        },
+        "choice-city": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "config-change-001": {
+          "detail": "invalid file map",
+          "status": "invalid_submission"
+        },
+        "documentation-sync-001": {
+          "detail": "final file inventory differs",
+          "status": "fail"
+        },
+        "exact-label": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "mean-height": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "normalization-001": {
+          "detail": "final file inventory differs",
+          "status": "fail"
+        },
+        "object-summary": {
+          "detail": "required final state verified",
+          "status": "pass"
+        },
+        "pickup-queue": {
+          "detail": "required action milestones are missing or out of order",
+          "status": "fail"
+        }
+      },
+      "replay": {
+        "checked": 11,
+        "matched": 11,
+        "mismatches": [],
+        "run_digest": "3cb248e32c55d824888f333f9811ef2589f7c9a169546b451869a11d992738d8",
+        "schema_version": "1",
+        "suite_digest": "a97b93cb997e8626a5afa7f21c680c95701065842d9b78c99c78302510896d43"
+      },
+      "usage": {
+        "cost_usd": null,
+        "input_tokens": {
+          "observed_total": 3804,
+          "reported_task_count": 11
+        },
+        "output_tokens": {
+          "observed_total": 468,
+          "reported_task_count": 11
+        }
+      }
+    }
+  ],
+  "schema_version": "public-format-study/v1",
+  "seed": 42,
+  "split": "development",
+  "suite_sha256": "a97b93cb997e8626a5afa7f21c680c95701065842d9b78c99c78302510896d43",
+  "task_oracles": {
+    "aggregation-001": "text-tree/v1",
+    "archive-and-index-001": "text-tree/v1",
+    "artifact-delivery": "artifact-rules/v1",
+    "choice-city": "text-tree/v1",
+    "config-change-001": "text-tree/v1",
+    "documentation-sync-001": "text-tree/v1",
+    "exact-label": "text-tree/v1",
+    "mean-height": "json-tolerance/v1",
+    "normalization-001": "text-tree/v1",
+    "object-summary": "text-tree/v1",
+    "pickup-queue": "stateflow/v1"
+  }
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased (0.5.0a3)
 
+- Add a no-credentials `baseline` command with optional evidence retention and replay.
+- Publish task-level results for the first local-model format study.
+
 - Compile text and JSON deliverables with seven declarative checks and explicit mutable file paths.
 - Accept different outputs that satisfy the same rules, protect existing inputs outside the
   writable scope and mix artifact tasks with existing evaluator formats.

@@ -26,6 +26,24 @@ jobs:
       - run: uv run --no-sync ruff format --check src tests examples scripts
       - run: uv run --no-sync pytest -q
       - run: uv build
+      - name: Run the offline baseline from a clean wheel install
+        shell: python
+        run: |
+          import json
+          import subprocess
+          from pathlib import Path
+
+          wheel, = Path("dist").glob("*.whl")
+          output = subprocess.check_output(
+              [
+                  "uv", "tool", "run", "--isolated", "--python", "${{ matrix.python }}",
+                  "--from", str(wheel.resolve()), "benchmark-anything", "baseline",
+              ],
+              text=True,
+          )
+          report = json.loads(output)
+          assert report["verified"] and report["tasks"] == 100, report
+          print(output)
 
   docker:
     runs-on: ubuntu-latest

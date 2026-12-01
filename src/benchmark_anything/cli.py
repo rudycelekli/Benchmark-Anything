@@ -31,6 +31,7 @@ from .artifact_workflow import (
     build_artifact_case,
 )
 from .authoring import generate, git_snapshots, make_case, suite_for
+from .baseline import run_baseline
 from .bundles import atomic_json, export, export_public, load_workspace, matching_cases, read_json
 from .composition import append_reviews, compose
 from .contracts import (
@@ -137,6 +138,9 @@ def _parser() -> argparse.ArgumentParser:
     demo = commands.add_parser("demo", help="try an offline benchmark bundled in the wheel")
     demo.add_argument("--out", type=Path, help="optionally export a demo workspace")
     demo.add_argument("--format", choices=["text", "json"], default="text")
+
+    baseline = commands.add_parser("baseline", help="run and replay the offline synthetic pilot")
+    baseline.add_argument("--out", type=Path, help="save evidence in a new directory")
 
     generation = commands.add_parser("generate", help="generate synthetic development fixtures")
     generation.add_argument("--out", type=Path, required=True)
@@ -402,6 +406,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 if args.out:
                     print(f"Workspace saved to {args.out}")
+            return 0 if report["verified"] else 1
+        elif args.command == "baseline":
+            report = run_baseline(args.out)
+            _emit(report)
             return 0 if report["verified"] else 1
         elif args.command == "generate":
             suite, cases = generate(seed=args.seed, per_family=args.per_family)

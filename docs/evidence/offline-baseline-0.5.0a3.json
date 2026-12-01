@@ -1,0 +1,51 @@
+{
+  "families": {
+    "aggregation": 20,
+    "archive-and-index": 20,
+    "config-change": 20,
+    "documentation-sync": 20,
+    "normalization": 20
+  },
+  "package_version": "0.5.0a3",
+  "results": {
+    "noop": {
+      "adapter_id": "noop",
+      "eligible_task_count": 100,
+      "outcomes": {
+        "agent_error": 0,
+        "fail": 100,
+        "infrastructure_error": 0,
+        "invalid_submission": 0,
+        "pass": 0,
+        "timeout": 0
+      },
+      "pass_at_1": 0.0,
+      "pass_count": 0,
+      "replayed": 100,
+      "task_count": 100
+    },
+    "reference_control": {
+      "adapter_id": "private-witness-control/v1",
+      "eligible_task_count": 100,
+      "outcomes": {
+        "agent_error": 0,
+        "fail": 0,
+        "infrastructure_error": 0,
+        "invalid_submission": 0,
+        "pass": 100,
+        "timeout": 0
+      },
+      "pass_at_1": 1.0,
+      "pass_count": 100,
+      "replayed": 100,
+      "task_count": 100
+    }
+  },
+  "schema_version": "offline-baseline/v1",
+  "seed": 42,
+  "split": "development",
+  "suite": "synthetic-pilot",
+  "suite_sha256": "50d77c62a8ded503080b371f467e5f983f549541c5af14eadc4798ba47294d69",
+  "tasks": 100,
+  "verified": true
+}

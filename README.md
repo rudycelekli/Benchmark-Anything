@@ -44,6 +44,21 @@ benchmark-anything compare runs/noop.json runs/python-agent.json
 
 The included agent is specific to the five pilot templates. See the [protocol and operator guide](docs/protocol.md) for image prerequisites, remote provider behavior, checkpoints and holdout custody.
 
+## Benchmark results
+
+The first [public results](docs/results.md) include a 100-task offline sanity baseline and
+two local models evaluated on the same 11 public synthetic tasks. The results include
+task-level failures and replay receipts.
+
+From a current source install, run the offline baseline without a model, Docker, or credentials.
+
+```sh
+benchmark-anything baseline
+benchmark-anything baseline --out runs/my-baseline
+```
+
+The second command saves the workspace, per-attempt evidence, and replay reports in a new directory.
+
 ## Author a task from a workflow or Git
 
 ```sh

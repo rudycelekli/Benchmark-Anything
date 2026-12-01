@@ -8,6 +8,7 @@ Install the wheel attached below with Python 3.11 or newer.
 ```sh
 python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/@@ALPHA_TAG@@/benchmark_anything-@@ALPHA_VERSION@@-py3-none-any.whl
 benchmark-anything demo
+benchmark-anything baseline
 ```
 
 The demo shows three submissions that produce the same final state. The evaluator accepts the
