@@ -2,7 +2,7 @@
 
 BenchmarkAnything turns an authorized change into a versioned evaluation task. Agents receive instructions and an initial file tree. An evaluator applies the proposed changes and checks the entire final state, including files the agent was supposed to preserve. Witnesses and oracles stay with the evaluator.
 
-**Public alpha · v0.5.0a3.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. Start with the [comparative source study](docs/upstream-research.md) for the design lineage.
+**Public alpha · v0.5.0a3.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. See the [quality roadmap](docs/quality-roadmap.md) for engineering, research, and adoption milestones.
 
 ## Try the offline demo
 
@@ -66,7 +66,9 @@ The second command saves the workspace, per-attempt evidence, and replay reports
 ## Keep grading stable in CI
 
 The source candidate includes [offline evaluator regression checks](docs/protocol.md#run-evaluator-regression-checks-in-ci).
-Freeze known-good and known-bad submissions and use the reusable GitHub Action to fail a pull request if an expected verdict changes.
+Run `benchmark-anything ci-demo` in the source candidate for a six-check rehearsal.
+Freeze known-good and known-bad submissions and use the reusable GitHub Action to fail a pull
+request if an expected verdict changes.
 
 ## Create your first benchmark
 

@@ -4,6 +4,7 @@
 
 - Add suite-bound evaluator regression checks and a reusable GitHub Action with retained reports.
 - Freeze authored regression plans into manifests only after the expected verdicts match.
+- Bundle an offline CI rehearsal that exports a workspace, plan, manifest, and evidence report.
 
 - Capture explicitly selected text files from before and after directories for workflow compilation.
 

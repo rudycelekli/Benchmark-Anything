@@ -118,3 +118,29 @@ def test_freeze_never_promotes_a_disagreed_expectation(frozen, tmp_path, capsys)
     assert result["manifest_written"] is False
     assert result["mismatches"] == ["accepted"]
     assert not out.exists()
+
+
+def test_ci_demo_exports_reusable_fixture_and_does_not_overwrite(tmp_path, capsys):
+    from benchmark_anything.bundles import read_json
+
+    destination = tmp_path / "ci-demo"
+    assert main(["ci-demo", "--out", str(destination)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["matched"] == report["checked"] == 6
+    assert read_json(destination / "report.json") == report
+    assert read_json(destination / "plan.json")["schema_version"] == "evaluator-regression-plan/v1"
+    assert (
+        main(
+            [
+                "check-regression",
+                str(destination / "workspace"),
+                "--manifest",
+                str(destination / "manifest.json"),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out) == report
+    assert main(["ci-demo", "--out", str(destination)]) == 2
+    assert "already exists" in capsys.readouterr().err
+    assert read_json(destination / "report.json") == report

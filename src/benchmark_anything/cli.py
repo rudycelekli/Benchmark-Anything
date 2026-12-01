@@ -139,6 +139,9 @@ def _parser() -> argparse.ArgumentParser:
     demo.add_argument("--out", type=Path, help="optionally export a demo workspace")
     demo.add_argument("--format", choices=["text", "json"], default="text")
 
+    ci_demo = commands.add_parser("ci-demo", help="try offline evaluator regression from the wheel")
+    ci_demo.add_argument("--out", type=Path, help="retain the example in a new directory")
+
     baseline = commands.add_parser("baseline", help="run and replay the offline synthetic pilot")
     baseline.add_argument("--out", type=Path, help="save evidence in a new directory")
 
@@ -501,6 +504,12 @@ def main(argv: list[str] | None = None) -> int:
                 if args.out:
                     print(f"Workspace saved to {args.out}")
             return 0 if report["verified"] else 1
+        elif args.command == "ci-demo":
+            from .ci_demo import run_ci_demo
+
+            report = run_ci_demo(args.out)
+            _emit(report)
+            return 0 if report["passed"] else 1
         elif args.command == "baseline":
             report = run_baseline(args.out)
             _emit(report)

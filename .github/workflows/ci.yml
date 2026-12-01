@@ -26,7 +26,7 @@ jobs:
       - run: uv run --no-sync ruff format --check src tests examples scripts
       - run: uv run --no-sync pytest -q
       - run: uv build
-      - name: Run the offline baseline from a clean wheel install
+      - name: Run the baseline and CI demo from a clean wheel install
         id: build-receipt
         shell: python
         run: |
@@ -36,20 +36,22 @@ jobs:
           from pathlib import Path
 
           wheel, = Path("dist").glob("*.whl")
-          output = subprocess.check_output(
-              [
-                  "uv", "tool", "run", "--isolated", "--python", "${{ matrix.python }}",
-                  "--from", str(wheel.resolve()), "benchmark-anything", "baseline",
-              ],
-              text=True,
-          )
+          command = [
+              "uv", "tool", "run", "--isolated", "--python", "${{ matrix.python }}",
+              "--from", str(wheel.resolve()), "benchmark-anything",
+          ]
+          output = subprocess.check_output([*command, "baseline"], text=True)
           report = json.loads(output)
           assert report["verified"] and report["tasks"] == 100, report
           print(output)
+          output = subprocess.check_output(
+              [*command, "ci-demo", "--out", "evaluator-ci-fixture"], text=True
+          )
+          report = json.loads(output)
+          assert report["passed"] and report["matched"] == report["checked"] == 6, report
+          print(output)
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as outputs:
               outputs.write(f"wheel={wheel.as_posix()}\n")
-      - name: Prepare permission-scoped regression fixture
-        run: uv run --no-sync python examples/prepare_ci_fixture.py evaluator-ci-fixture
       - name: Freeze reviewed expected verdicts
         run: uv run --no-sync benchmark-anything freeze-regression evaluator-ci-fixture/workspace --plan evaluator-ci-fixture/plan.json --out evaluator-ci-fixture/frozen.json
       - name: Dogfood the evaluator regression action
@@ -59,7 +61,7 @@ jobs:
           workspace: evaluator-ci-fixture/workspace
           manifest: evaluator-ci-fixture/frozen.json
           wheel-path: ${{ steps.build-receipt.outputs.wheel }}
-          report-path: evaluator-ci-fixture/report.json
+          report-path: evaluator-ci-fixture/action-report.json
       - name: Verify the action outputs
         shell: python
         env:
