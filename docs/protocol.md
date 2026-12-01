@@ -142,11 +142,14 @@ trusted workspace and manifest prepared by the previous steps in your job.
     report-path: evaluator/report.json
 ```
 
-Pin the action to a verified commit for production workflows. It installs the package from
-that revision in an isolated Python environment. Set `wheel-path` to a trusted local wheel
-when the job builds its own candidate distribution. The action writes the report before
-failing on a verdict mismatch. Its outputs give the checked and matched counts and whether
-all checks passed. Keep reports with protected task IDs in authorized storage.
+Pin the action to a verified commit for production workflows. It builds and installs the
+package from that revision in an isolated Python environment with hash-checked build and
+runtime dependencies. Set `wheel-path` to a trusted local wheel to test a candidate distribution
+against the same locked runtime dependencies. The action stops before grading if the
+wheel's dependency requirements conflict with the lock. It writes the report before failing
+on a verdict mismatch. Outputs include checked and matched counts, the pass flag, and the
+runtime dependency lock digest. Keep reports with protected task IDs in authorized storage.
 
-The [package workflow](../.github/workflows/ci.yml) uses this action on its clean wheels.
-It also verifies that a deliberately changed verdict fails the action and retains the report.
+The [package workflow](../.github/workflows/ci.yml) uses this action on its clean wheels,
+compares source and wheel verdicts, and verifies that a deliberately changed verdict fails
+the action and retains the report.

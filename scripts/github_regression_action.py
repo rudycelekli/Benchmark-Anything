@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -22,23 +23,27 @@ def main() -> int:
     if wheel and (package.suffix != ".whl" or not package.is_file()):
         raise ValueError("wheel-path must be a local wheel file")
 
+    runtime_lock = root / "scripts" / "action-runtime.txt"
+    lock_digest = hashlib.sha256(runtime_lock.read_bytes()).hexdigest()
     with TemporaryDirectory(prefix="benchmark-action-") as temporary:
         env = Path(temporary) / "venv"
         subprocess.run([sys.executable, "-m", "venv", str(env)], check=True, timeout=120)
         python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        pip = [str(python), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check"]
+        requirements = ["--requirement", str(runtime_lock)]
+        if not wheel:
+            requirements.extend(["--requirement", str(root / "scripts" / "action-build.txt")])
         subprocess.run(
-            [
-                str(python),
-                "-I",
-                "-m",
-                "pip",
-                "--disable-pip-version-check",
-                "install",
-                str(package),
-            ],
+            [*pip, "install", "--require-hashes", "--only-binary=:all:", *requirements],
             check=True,
             timeout=180,
         )
+        subprocess.run(
+            [*pip, "install", "--no-deps", "--no-build-isolation", str(package)],
+            check=True,
+            timeout=180,
+        )
+        subprocess.run([*pip, "check"], check=True, timeout=30)
         process = subprocess.run(
             [
                 str(python),
@@ -68,6 +73,7 @@ def main() -> int:
             f"passed={str(result['passed']).lower()}\n"
             f"checked={result['checked']}\n"
             f"matched={result['matched']}\n"
+            f"runtime-lock-sha256={lock_digest}\n"
         )
     print(f"Evaluator checks matched {result['matched']}/{result['checked']}")
     return process.returncode

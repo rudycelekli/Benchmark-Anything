@@ -22,6 +22,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install uv==0.11.7
       - run: uv sync --locked --python "${{ matrix.python }}" --extra dev --extra mcp
+      - name: Check action lock exports
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -c 'import tomllib; project = tomllib.load(open("pyproject.toml", "rb")); assert project["build-system"]["requires"] == project["dependency-groups"]["action-build"]'
+          uv export --locked --no-default-groups --no-emit-project --output-file scripts/action-runtime.txt > /dev/null
+          uv export --locked --only-group action-build --output-file scripts/action-build.txt > /dev/null
+          git diff --exit-code -- scripts/action-runtime.txt scripts/action-build.txt
       - run: uv run --no-sync ruff check src tests examples scripts
       - run: uv run --no-sync ruff format --check src tests examples scripts
       - run: uv run --no-sync pytest -q
@@ -68,11 +75,34 @@ jobs:
           BA_CHECKED: ${{ steps.regression.outputs.checked }}
           BA_MATCHED: ${{ steps.regression.outputs.matched }}
           BA_PASSED: ${{ steps.regression.outputs.passed }}
+          BA_RUNTIME_LOCK: ${{ steps.regression.outputs.runtime-lock-sha256 }}
         run: |
+          import hashlib
           import os
+          from pathlib import Path
 
           assert os.environ["BA_CHECKED"] == os.environ["BA_MATCHED"] == "6"
           assert os.environ["BA_PASSED"] == "true"
+          assert os.environ["BA_RUNTIME_LOCK"] == hashlib.sha256(Path("scripts/action-runtime.txt").read_bytes()).hexdigest()
+      - name: Check the default source install
+        id: source-regression
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        uses: ./
+        with:
+          workspace: evaluator-ci-fixture/workspace
+          manifest: evaluator-ci-fixture/frozen.json
+          report-path: evaluator-ci-fixture/source-report.json
+      - name: Compare source and wheel verdicts
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+
+          fixture = Path("evaluator-ci-fixture")
+          source = json.loads((fixture / "source-report.json").read_text())
+          wheel = json.loads((fixture / "action-report.json").read_text())
+          assert source == wheel
       - name: Prepare one deliberate verdict drift
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         shell: python

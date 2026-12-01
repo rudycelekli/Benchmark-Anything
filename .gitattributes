@@ -1,2 +1,5 @@
 # The rubric panel binds to these exact bytes.
 examples/pickup-briefing.txt text eol=lf
+# Action receipts identify this lock by byte digest.
+scripts/action-runtime.txt text eol=lf
+scripts/action-build.txt text eol=lf

@@ -22,6 +22,9 @@ outputs:
   matched:
     description: Count of matching verdicts.
     value: ${{ steps.regression.outputs.matched }}
+  runtime-lock-sha256:
+    description: SHA-256 of the runtime dependency lock used by the action.
+    value: ${{ steps.regression.outputs.runtime-lock-sha256 }}
 runs:
   using: composite
   steps:

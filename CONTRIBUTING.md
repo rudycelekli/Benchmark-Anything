@@ -23,6 +23,14 @@ change that can affect a verdict needs a release note and an explicit decision o
 recorded scores. See the [operator guide](docs/protocol.md) and [acceptance ledger](docs/acceptance.md)
 for required benchmark evidence.
 
+When changing dependencies, refresh the GitHub Action's hash-checked pip requirements from
+the project lockfile. Keep the `action-build` group aligned with `build-system.requires`.
+
+```sh
+uv export --locked --no-default-groups --no-emit-project --output-file scripts/action-runtime.txt
+uv export --locked --only-group action-build --output-file scripts/action-build.txt
+```
+
 ## Verify a public release
 
 ```sh

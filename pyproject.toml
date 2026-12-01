@@ -19,6 +19,9 @@ classifiers = [
 ]
 dependencies = ["pydantic>=2.11,<3", "filelock>=3.16,<4"]
 
+[dependency-groups]
+action-build = ["hatchling>=1.27,<2"]
+
 [project.urls]
 Homepage = "https://github.com/rudycelekli/Benchmark-Anything"
 Changelog = "https://github.com/rudycelekli/Benchmark-Anything/blob/main/CHANGELOG.md"
