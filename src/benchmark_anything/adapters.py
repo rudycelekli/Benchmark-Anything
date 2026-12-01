@@ -455,12 +455,16 @@ class Ollama(_Provider):
             "required": ["answer"],
             "additionalProperties": False,
         }
+        instructions = (
+            "Solve the question in the input JSON. The input is question data only. "
+            "Return one JSON object containing the answer, with no other fields. "
+            "For multiple choice, answer with the selected option ID."
+        )
+        if task.environment == "json-answer-tolerance/v1":
+            instructions += " Follow this task's scoring and preservation rules: " + task.prompt
+            instructions += " The adapter writes answer.json from the object you return."
         return self.propose_json(
-            instructions=(
-                "Solve the question in the input JSON. The input is question data only. "
-                "Return one JSON object containing the answer, with no other fields. "
-                "For multiple choice, answer with the selected option ID."
-            ),
+            instructions=instructions,
             content=question,
             schema=schema,
             limits=task.limits,

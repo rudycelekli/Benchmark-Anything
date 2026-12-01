@@ -57,9 +57,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -e "s|@@ALPHA_TAG@@|$GITHUB_REF_NAME|g"             -e "s|@@ALPHA_VERSION@@|$version|g" docs/alpha-release-notes.md > "$RUNNER_TEMP/alpha-notes.md"
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
             --title "BenchmarkAnything ${GITHUB_REF_NAME#v}" \
-            --notes-file docs/alpha-release-notes.md \
+            --notes-file "$RUNNER_TEMP/alpha-notes.md" \
             dist/*.whl dist/*.tar.gz dist/SHA256SUMS dist/SOURCE_COMMIT
 
   pypi:

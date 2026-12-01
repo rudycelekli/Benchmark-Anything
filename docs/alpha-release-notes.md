@@ -1,4 +1,4 @@
-First packaged alpha of BenchmarkAnything, an MIT-licensed toolkit for turning authorized source
+An alpha of BenchmarkAnything, an MIT-licensed toolkit for turning authorized source
 material into reproducible benchmarks.
 
 ### Try the offline demo
@@ -6,7 +6,7 @@ material into reproducible benchmarks.
 Install the wheel attached below with Python 3.11 or newer.
 
 ```sh
-python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/v0.5.0a1/benchmark_anything-0.5.0a1-py3-none-any.whl
+python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/@@ALPHA_TAG@@/benchmark_anything-@@ALPHA_VERSION@@-py3-none-any.whl
 benchmark-anything demo
 ```
 
