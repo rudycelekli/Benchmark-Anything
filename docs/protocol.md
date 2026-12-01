@@ -130,17 +130,39 @@ different scoring policies on the same labeled submissions, use `compare-oracles
 
 ### Use the GitHub Action
 
-After checkout and setting up Python 3.11 or newer, call the composite action. Use the
-trusted workspace and manifest prepared by the previous steps in your job.
+Copy this workflow to `.github/workflows/evaluator-regression.yml` in a repository
+authorized to store or retrieve your evaluator files. Prepare the workspace and manifest
+with the commands above and place them at the paths below. For a private fixture stored
+outside Git, add a step to provision it before the regression check.
 
 ```yaml
-- name: Check evaluator verdicts
-  uses: rudycelekli/Benchmark-Anything@main
-  with:
-    workspace: evaluator/workspace
-    manifest: evaluator/regression.json
-    report-path: evaluator/report.json
+name: Evaluator regression
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Check evaluator verdicts
+        uses: rudycelekli/Benchmark-Anything@2fca1bbfd159b91943bd82cc57d0aa91664b4cb5
+        with:
+          workspace: evaluator/workspace
+          manifest: evaluator/regression.json
+          report-path: evaluator/report.json
 ```
+
+Run **Evaluator regression** from the Actions tab after adding the workflow to your
+default branch. The run log reports the matched count. Change one expected verdict
+in a disposable copy of the manifest and run the check against that copy to verify
+that your workflow fails on a grader disagreement. When the check is ready to enforce,
+run it on the events your team uses for trusted evaluator changes.
 
 Pin the action to a verified commit for production workflows. It builds and installs the
 package from that revision in an isolated Python environment with hash-checked build and
