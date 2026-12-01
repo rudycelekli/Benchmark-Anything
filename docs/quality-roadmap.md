@@ -15,4 +15,5 @@ whether the grader is trustworthy. Each quality area needs its own evidence.
 The immediate outside pilot is a workflow that a team already grades by hand. Record
 its current process and effort, prepare authorized examples, freeze expected verdicts,
 and verify the checks in the team's CI. Report the observed results with the team and
-the evidence needed for others to reproduce them.
+the evidence needed for others to reproduce them. Teams and reviewers can
+[volunteer through the pilot guide](independent-pilot.md).

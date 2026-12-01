@@ -1,0 +1,32 @@
+name: Independent pilot
+description: Volunteer to author, reproduce, integrate, or review a benchmark.
+title: "[Pilot] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the [independent pilot guide](https://github.com/rudycelekli/Benchmark-Anything/blob/main/docs/independent-pilot.md) for the available roles and what each involves.
+
+        This issue is public. Use generic workflow descriptions and links already cleared for public sharing. Keep source files, private CI URLs, credentials, review packets, and ballots out of the issue.
+  - type: dropdown
+    id: role
+    attributes:
+      label: Which role interests you?
+      options:
+        - Author a benchmark from an existing workflow
+        - Reproduce a frozen benchmark result
+        - Trial a real check in team CI
+        - Review candidate submissions independently
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Workflow or review experience
+      description: A short, public-safe description helps identify a suitable pilot.
+      placeholder: "Example: review Python release configuration or validate JSON artifacts"
+  - type: input
+    id: optional-reproduction
+    attributes:
+      label: Public rehearsal run link
+      description: Optional link if you ran the synthetic GitHub Actions rehearsal in a public repository.

@@ -70,6 +70,9 @@ Run `benchmark-anything ci-demo` in the source candidate for a six-check rehears
 Freeze known-good and known-bad submissions and use the reusable GitHub Action to fail a pull
 request if an expected verdict changes.
 
+Teams with an existing workflow and volunteers who want to reproduce results or review
+submissions can [join the independent pilot](docs/independent-pilot.md).
+
 ## Create your first benchmark
 
 The unreleased source build includes an editable starter catalog. List the available starters,
