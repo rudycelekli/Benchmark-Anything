@@ -240,6 +240,7 @@ def compare_oracles(
         "ballot_sha256": panel["ballot_sha256"],
         "adjudication_sha256": panel["adjudication_sha256"],
         "matched_tasks": len(challenger_cases),
+        "sampling_diagnostics": reference["sampling_diagnostics"],
         "scored_pairs": len(outcomes) - transitions["abstain"],
         "control_label_conflicts": panel["control_label_conflicts"],
         "baseline": {name: baseline_counts[name] for name in cells},

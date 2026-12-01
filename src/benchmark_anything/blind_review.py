@@ -166,16 +166,14 @@ def _audit_decisions(
     panel = CandidatePanel(
         panel_id=plan.panel_id,
         suite_digest=plan.suite_digest,
-        sampling=(
-            "curated"
-            if withhold_on_abstention and any(row.label == "abstain" for row in candidates)
-            else plan.sampling
-        ),
+        sampling=plan.sampling,
         sampling_plan=plan.sampling_plan,
         review_protocol=plan.review_protocol,
         candidates=candidates,
     )
-    return audit_study(public, private, panel), control_conflicts
+    return audit_study(
+        public, private, panel, withhold_on_any_abstention=withhold_on_abstention
+    ), control_conflicts
 
 
 def audit_blind_review(

@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from benchmark_anything.authoring import generate
-from benchmark_anything.bundles import export
+from benchmark_anything.bundles import export, matching_cases
 from benchmark_anything.contracts import Attempt, digest
 from benchmark_anything.oracle_study import CandidatePanel, LabeledCandidate, audit_study
 
@@ -146,7 +146,7 @@ def test_confusion_mutants_and_control_outcomes(study):
         assert private_fragment not in rendered
 
 
-def test_wilson_statistical_contract(study):
+def test_repeated_task_suppresses_candidate_intervals(study):
     public, private, case = study
     rows = [
         candidate(case, f"bad-{index}", {"summary.json": str(index)}) for index in range(1, 101)
@@ -155,13 +155,60 @@ def test_wilson_statistical_contract(study):
     assert report["false_acceptance_rate"]["interval_95"] is None
     rate = report["sampled_candidate_accuracy"]["false_acceptance_rate"]
     assert rate["rate"] == 0
-    assert rate["interval_95"] == pytest.approx([0, 0.0369935])
-    assert report["sampled_candidate_accuracy"]["false_acceptance_exact_upper_95"] == pytest.approx(
-        0.0295130496
-    )
+    assert rate["denominator"] == 100 and rate["interval_95"] is None
+    assert report["sampled_candidate_accuracy"]["false_acceptance_exact_upper_95"] is None
+    diagnostics = report["sampling_diagnostics"]
+    assert diagnostics["inference_withheld"]
+    assert diagnostics["group_coverage"]["task"]["maximum_candidates_per_group"] == 100
+    assert "repeated-task-groups" in diagnostics["withholding_reasons"]
     assert report["false_rejection_rate"]["rate"] is None
     assert report["false_rejection_rate"]["interval_95"] is None
     assert report["mutants"]["kill_rate"]["interval_95"] is None
+
+
+@pytest.mark.parametrize("shared_group", [None, "source", "template", "rule"])
+def test_sampling_gate_checks_groups_across_different_tasks(tmp_path, shared_group):
+    suite, cases = generate(seed=12)
+    for item in cases:
+        item.private.source_group = item.task.id
+    if shared_group is not None:
+        setattr(cases[0].private, f"{shared_group}_group", "repeated-group")
+        setattr(cases[1].private, f"{shared_group}_group", "repeated-group")
+    public, private = export(tmp_path / "suite", suite, cases)
+    rows = [candidate(item, item.task.id, {}) for item in matching_cases(public, private)]
+    report = audit_study(public, private, panel(public, rows, sampling="independent-candidates"))
+    diagnostics = report["sampling_diagnostics"]
+    accuracy = report["sampled_candidate_accuracy"]
+    assert diagnostics["group_coverage"]["task"]["distinct"] == len(rows)
+    assert accuracy["false_acceptance_rate"]["denominator"] == len(rows)
+    if shared_group is not None:
+        assert diagnostics["withholding_reasons"] == [f"repeated-{shared_group}-groups"]
+        assert accuracy["false_acceptance_rate"]["interval_95"] is None
+    else:
+        assert not diagnostics["inference_withheld"]
+        assert accuracy["false_acceptance_rate"]["interval_95"] == pytest.approx(
+            [0, 1.959963984540054**2 / (len(rows) + 1.959963984540054**2)]
+        )
+        assert accuracy["false_acceptance_exact_upper_95"] == pytest.approx(
+            1 - 0.05 ** (1 / len(rows))
+        )
+
+    control = candidate(cases[0], "control", {"other.txt": "control"}, kind="negative-control")
+    assert (
+        audit_study(
+            public, private, panel(public, [*rows, control], sampling="independent-candidates")
+        )["sampling_diagnostics"]
+        == diagnostics
+    )
+
+
+def test_unresolved_sample_withholds_bounds_without_changing_counts(study):
+    public, private, case = study
+    rows = [candidate(case, "unresolved", {}, label="abstain")]
+    report = audit_study(public, private, panel(public, rows, sampling="independent-candidates"))
+    assert report["sampling_diagnostics"]["withholding_reasons"] == ["unresolved-sampled-labels"]
+    assert report["confusion"]["abstain"] == 1
+    assert report["interval_method"] is None
 
 
 def test_suite_binding_and_normalized_reviewer_independence(study):

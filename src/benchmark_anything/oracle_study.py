@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from .bundles import PrivateBundle, PublicBundle, matching_cases
-from .contracts import Attempt, Contract, Digest, Slug, Text, digest, identity_key
+from .contracts import Attempt, BenchmarkCase, Contract, Digest, Slug, Text, digest, identity_key
 from .evaluator import judge
 
 CandidateKind = Literal["candidate", "positive-control", "negative-control", "mutant"]
@@ -168,7 +168,54 @@ def _control_summary(counts: Counter, expected: str) -> dict:
     }
 
 
-def audit_study(public: PublicBundle, private: PrivateBundle, panel: CandidatePanel) -> dict:
+def _sampling_diagnostics(
+    panel: CandidatePanel, cases: dict[str, BenchmarkCase], *, withhold_on_any_abstention: bool
+) -> dict:
+    sampled = [item for item in panel.candidates if item.kind == "candidate"]
+    group_sizes = {
+        "task": Counter(item.task_id for item in sampled),
+        "source": Counter(cases[item.task_id].private.source_group for item in sampled),
+        "template": Counter(cases[item.task_id].private.template_group for item in sampled),
+        "rule": Counter(cases[item.task_id].private.rule_group for item in sampled),
+    }
+    groups = {
+        name: {
+            "distinct": len(counts),
+            "repeated": sum(size > 1 for size in counts.values()),
+            "maximum_candidates_per_group": max(counts.values(), default=0),
+        }
+        for name, counts in group_sizes.items()
+    }
+    unresolved = sum(item.label == "abstain" for item in sampled)
+    reasons = []
+    if not sampled:
+        reasons.append("empty-candidate-sample")
+    if unresolved:
+        reasons.append("unresolved-sampled-labels")
+    elif withhold_on_any_abstention and any(item.label == "abstain" for item in panel.candidates):
+        reasons.append("unresolved-panel-labels")
+    reasons.extend(
+        f"repeated-{name}-groups" for name, counts in groups.items() if counts["repeated"]
+    )
+    sampling = "curated" if reasons else panel.sampling
+    return {
+        "declared_sampling": panel.sampling,
+        "effective_sampling": sampling,
+        "inference_withheld": sampling != panel.sampling,
+        "withholding_reasons": reasons if panel.sampling == "independent-candidates" else [],
+        "candidate_rows": len(sampled),
+        "candidate_abstentions": unresolved,
+        "group_coverage": groups,
+    }
+
+
+def audit_study(
+    public: PublicBundle,
+    private: PrivateBundle,
+    panel: CandidatePanel,
+    *,
+    withhold_on_any_abstention: bool = False,
+) -> dict:
     """Score a read-only candidate panel against the exact validated workspace."""
     panel = CandidatePanel.model_validate(panel.model_dump(mode="python"))
     cases = {case.task.id: case for case in matching_cases(public, private)}
@@ -237,14 +284,19 @@ def audit_study(public: PublicBundle, private: PrivateBundle, panel: CandidatePa
     sampled = counts_by_kind["candidate"]
     sampled_invalid = sampled["true_reject"] + sampled["false_accept"]
     sampled_valid = sampled["true_accept"] + sampled["false_reject"]
+    sampling_diagnostics = _sampling_diagnostics(
+        panel, cases, withhold_on_any_abstention=withhold_on_any_abstention
+    )
+    sampling = sampling_diagnostics["effective_sampling"]
     return {
         "schema_version": "1",
         "panel_id": panel.panel_id,
         "suite_digest": panel.suite_digest,
         "panel_digest": digest(panel),
-        "sampling": panel.sampling,
+        "sampling": sampling,
+        "sampling_diagnostics": sampling_diagnostics,
         "interval_method": (
-            "95% two-sided Wilson score" if panel.sampling == "independent-candidates" else None
+            "95% two-sided Wilson score" if sampling == "independent-candidates" else None
         ),
         "candidates": len(rows),
         "suite_tasks": len(cases),
@@ -257,14 +309,12 @@ def audit_study(public: PublicBundle, private: PrivateBundle, panel: CandidatePa
         "false_acceptance_rate": _metric(counts["false_accept"], invalid, "curated"),
         "false_rejection_rate": _metric(counts["false_reject"], valid, "curated"),
         "sampled_candidate_accuracy": {
-            "false_acceptance_rate": _metric(
-                sampled["false_accept"], sampled_invalid, panel.sampling
-            ),
-            "false_rejection_rate": _metric(sampled["false_reject"], sampled_valid, panel.sampling),
+            "false_acceptance_rate": _metric(sampled["false_accept"], sampled_invalid, sampling),
+            "false_rejection_rate": _metric(sampled["false_reject"], sampled_valid, sampling),
             "abstained": sampled["abstain"],
             "false_acceptance_exact_upper_95": (
                 _exact_upper_95(sampled["false_accept"], sampled_invalid)
-                if panel.sampling == "independent-candidates"
+                if sampling == "independent-candidates"
                 else None
             ),
         },
@@ -295,7 +345,7 @@ def audit_study(public: PublicBundle, private: PrivateBundle, panel: CandidatePa
         "limitations": [
             "The operator must authenticate reviewers and enforce the declared sampling protocol.",
             "Intervals cover only candidate rows from the declared sampling frame.",
-            "Intervals assume independent Bernoulli draws and do not generalize over sampled tasks.",
+            "Intervals assume independent Bernoulli draws. Group diagnostics screen known overlap.",
             "Treat observations from curated or dependent panels as descriptive.",
             (
                 "Overall error rates describe the recorded candidate and control mixture. "

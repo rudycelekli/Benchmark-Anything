@@ -99,3 +99,11 @@ a duplicate table, and unrelated metadata drift.
 The assertions are in [the artifact workflow test](../tests/test_artifact_workflow.py).
 These authored cases test a specific failure mode. Independent protected-workflow
 labels are needed to measure grader validity beyond this fixture.
+
+## Sampling dependence check
+
+In a synthetic test, the auditor counted all 100 rejected proposals from one task.
+It withheld the independent-candidate confidence bounds and reported the repeated
+groups. Separate tests exercise shared sources, templates and rules across different
+tasks. Distinct groups with resolved labels retain the independently declared interval.
+[Reproducible contract tests](../tests/test_oracle_study.py)

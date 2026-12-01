@@ -99,6 +99,7 @@ def compare_external_oracle(
             "verdicts_sha256": digest(verdicts),
         },
         "scored_pairs": native_counts.total(),
+        "sampling_diagnostics": native["sampling_diagnostics"],
         "external_errors": sum(status == "error" for status in verdicts.outcomes.values()),
         "control_label_conflicts": panel["control_label_conflicts"],
         "native_on_scored_pairs": {name: native_counts[name] for name in cells},

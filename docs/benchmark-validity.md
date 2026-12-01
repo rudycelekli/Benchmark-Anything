@@ -91,6 +91,17 @@ no variation to estimate agreement beyond chance. The report withholds confidenc
 evaluator error while any candidate label remains unresolved. Authenticate the identities and
 document real-world independence and sample design in the study record.
 
+### Check the sampling frame
+
+The audit lists how many sampled candidates share a task, source, template or rule group.
+The row-level Wilson intervals and the one-sided exact false-acceptance bound require a
+nonempty sample declared as independent, conclusive sample labels and no repeated groups
+in any of those dimensions. Authored controls and mutants stay outside this denominator.
+When the screen finds overlap, it keeps observed verdict counts and rates and records why
+the intervals were withheld. Distinct groups pass this screen. The study record still needs
+to substantiate independent sampling. Clustered designs need an analysis registered for
+their sampling unit.
+
 ## Reproduce a scoring gap
 
 From a source checkout with the package installed, try the reviewer handoff on a synthetic packet.

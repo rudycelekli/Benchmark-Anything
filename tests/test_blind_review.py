@@ -204,7 +204,8 @@ def test_panel_withholds_disputed_rows_and_preserves_raw_agreement(review):
     assert final["blinded_panel"]["agreement"] == summary["agreement"]
     assert final["blinded_panel"]["unresolved_after_adjudication"] == 0
     assert final["confusion"]["true_accept"] == final["confusion"]["true_reject"] == 1
-    assert not final["blinded_panel"]["inference_withheld"]
+    assert final["blinded_panel"]["inference_withheld"]
+    assert final["sampling_diagnostics"]["withholding_reasons"] == ["empty-candidate-sample"]
     resolved = next(
         row for row in final["blinded_panel"]["outcomes"] if row["candidate"] == disputed
     )
