@@ -21,6 +21,69 @@ ALTERNATIVE = {
 }
 
 
+def test_toml_grading_uses_parsed_configuration_in_cli(tmp_path, capsys):
+    from benchmark_anything.artifact_checks import TextContains, evaluate_artifact_rules
+
+    path = "pyproject.toml"
+    scenario = SCENARIO.with_name("artifact-toml.json")
+    raw = read_json(scenario)
+    reference = raw["reference"]["changes"][path]
+    initial = raw["inputs"][path]
+    workspace = tmp_path / "workspace"
+    assert main(["artifact-workflow", str(scenario), "--out", str(workspace)]) == 0
+    capsys.readouterr()
+    public = read_json(workspace / "public" / "bundle.json")
+    assert "value_toml" not in json.dumps(public)
+
+    proposal = tmp_path / "proposal.json"
+    args = [
+        "verify",
+        str(workspace),
+        "--task",
+        raw["id"],
+        "--proposal",
+        str(proposal),
+    ]
+    literal_rules = [
+        TextContains(kind="text-contains", path=path, needle=needle)
+        for needle in ('requires = ["setuptools"]', 'build-backend = "setuptools.build_meta"')
+    ]
+    literal_matches = 0
+    for candidate, status in [
+        (reference, "pass"),
+        ("# changed comment\n" + reference.replace('"', "'"), "pass"),
+        (initial + '# requires = ["setuptools"]\n', "fail"),
+        (reference + "\n[build-system]\n", "fail"),
+        (reference.replace('name = "sample-tool"', 'name = "different"'), "fail"),
+    ]:
+        proposal.write_bytes(canonical({"changes": {path: candidate}}))
+        assert main(args) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == status
+        literal_matches += evaluate_artifact_rules(literal_rules, {path: candidate}) == (
+            status == "pass"
+        )
+    assert literal_matches == 1
+
+
+def test_toml_pointer_with_exact_types_and_escaped_keys():
+    from benchmark_anything.artifact_checks import TomlEquals, evaluate_artifact_rule
+
+    expected = '"settings/version" = [1, 1000.5, 2025-01-01]\n'
+    rule = TomlEquals(
+        kind="toml-equals",
+        path="project.toml",
+        pointer="/settings~1version",
+        value_toml=expected,
+    )
+    assert evaluate_artifact_rule(rule, expected.replace("1000.5", "+1_000.50") + "extra = true\n")
+    assert not evaluate_artifact_rule(rule, expected.replace("[1,", "[true,"))
+    assert not evaluate_artifact_rule(rule, expected.replace("2025-01-01", '"2025-01-01"'))
+    assert not evaluate_artifact_rule(rule, expected.replace("1000.5", "inf"))
+    assert not evaluate_artifact_rule(rule, "other = false")
+    with pytest.raises(ValueError, match="does not resolve"):
+        TomlEquals(kind="toml-equals", path="project.toml", pointer="/other", value_toml=expected)
+
+
 def _scenario() -> ArtifactScenario:
     return ArtifactScenario.model_validate(read_json(SCENARIO))
 

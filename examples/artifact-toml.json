@@ -1,0 +1,47 @@
+{
+  "schema_version": "artifact-scenario/v1",
+  "id": "package-build-metadata",
+  "family": "packaging-configuration",
+  "domain": "repository",
+  "objective": "Edit pyproject.toml. Declare setuptools as the only build requirement with no version constraint. Keep setuptools.build_meta as the build backend and preserve all other parsed values. Comments and equivalent TOML formatting are allowed.",
+  "rights_attested": true,
+  "public_export_allowed": true,
+  "provenance": {
+    "source": "Original synthetic Python packaging example",
+    "source_sha256": "948cba35935d9dd14b8f227af8f8998655b51337616210b3997aace54bd059f0",
+    "source_date": "2026-12-01",
+    "license": "MIT",
+    "permitted_use": "Public synthetic development",
+    "synthetic": true,
+    "known_exposure": "Distributed with source."
+  },
+  "source_group": "semantic-toml-example",
+  "template_group": "package-build-metadata",
+  "rule_group": "complete-semantic-configuration",
+  "inputs": {
+    "pyproject.toml": "[project]\nname = \"sample-tool\"\n[build-system]\nrequires = [\"setuptools>=43\", \"wheel\"]\nbuild-backend = \"setuptools.build_meta\"\n"
+  },
+  "permitted_actions": [
+    "write"
+  ],
+  "oracle": {
+    "version": "artifact-rules/v1",
+    "writable_paths": [
+      "pyproject.toml"
+    ],
+    "rules": [
+      {
+        "kind": "toml-equals",
+        "path": "pyproject.toml",
+        "value_toml": "[project]\nname = \"sample-tool\"\n[build-system]\nrequires = [\"setuptools\"]\nbuild-backend = \"setuptools.build_meta\"\n"
+      }
+    ],
+    "author": "BenchmarkAnything example authors"
+  },
+  "reference": {
+    "changes": {
+      "pyproject.toml": "[project]\nname = \"sample-tool\"\n[build-system]\nrequires = [\"setuptools\"]\nbuild-backend = \"setuptools.build_meta\"\n"
+    },
+    "author": "BenchmarkAnything example authors"
+  }
+}

@@ -1,7 +1,8 @@
-"""Declarative checks on the final contents of text and JSON files."""
+"""Declarative checks on the final contents of text, JSON, and TOML files."""
 
 from __future__ import annotations
 
+import tomllib
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -56,7 +57,7 @@ class TextContains(_PathRule):
         return needle
 
 
-class _JsonRule(_PathRule):
+class _PointerRule(_PathRule):
     pointer: Annotated[str, Field(max_length=1024)]
 
     @field_validator("pointer")
@@ -68,7 +69,7 @@ class _JsonRule(_PathRule):
         return pointer
 
 
-class JsonEquals(_JsonRule):
+class JsonEquals(_PointerRule):
     kind: Literal["json-equals"]
     value_json: str
 
@@ -84,11 +85,11 @@ class JsonEquals(_JsonRule):
         return value
 
 
-class JsonAbsent(_JsonRule):
+class JsonAbsent(_PointerRule):
     kind: Literal["json-absent"]
 
 
-class JsonRange(_JsonRule):
+class JsonRange(_PointerRule):
     kind: Literal["json-range"]
     minimum: Annotated[str, Field(max_length=274)] | None = None
     maximum: Annotated[str, Field(max_length=274)] | None = None
@@ -106,13 +107,33 @@ class JsonRange(_JsonRule):
         return self
 
 
-class JsonType(_JsonRule):
+class JsonType(_PointerRule):
     kind: Literal["json-type"]
     expected_type: Literal["null", "boolean", "number", "integer", "string", "array", "object"]
 
 
+class TomlEquals(_PointerRule):
+    kind: Literal["toml-equals"]
+    pointer: Annotated[str, Field(max_length=1024)] = ""
+    value_toml: str
+
+    @model_validator(mode="after")
+    def reference_exists(self) -> TomlEquals:
+        reference = _resolve_pointer(_parse_toml(self.value_toml), self.pointer)
+        if reference is _MISSING or reference is _INVALID:
+            raise ValueError("TOML comparison pointer does not resolve in the reference")
+        return self
+
+
 ArtifactRule = Annotated[
-    FilePresent | FileAbsent | TextContains | JsonEquals | JsonAbsent | JsonRange | JsonType,
+    FilePresent
+    | FileAbsent
+    | TextContains
+    | JsonEquals
+    | JsonAbsent
+    | JsonRange
+    | JsonType
+    | TomlEquals,
     Field(discriminator="kind"),
 ]
 
@@ -155,11 +176,45 @@ def _evaluate_json(rule: JsonEquals | JsonAbsent | JsonRange | JsonType, documen
     )
 
 
+def _parse_toml(text: str) -> dict:
+    from .contracts import MAX_TREE_BYTES
+    from .numeric_compare import _numeric_token
+
+    try:
+        if len(text) > MAX_TREE_BYTES or len(text.encode("utf-8")) > MAX_TREE_BYTES:
+            raise ValueError("TOML exceeds size limit")
+        document = tomllib.loads(
+            text, parse_float=lambda token: _numeric_token(token.replace("_", "").removeprefix("+"))
+        )
+    except (ValueError, RecursionError):
+        raise ValueError("invalid or oversized TOML comparison document") from None
+    pending: list[tuple[object, int]] = [(document, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > 64:
+            raise ValueError("TOML exceeds nesting limit")
+        if isinstance(node, dict):
+            pending.extend((value, depth + 1) for value in node.values())
+        elif isinstance(node, list):
+            pending.extend((value, depth + 1) for value in node)
+    return document
+
+
+def _evaluate_toml(rule: TomlEquals, document: object) -> bool:
+    from .numeric_compare import _matches
+
+    value = _resolve_pointer(document, rule.pointer)
+    if value is _MISSING or value is _INVALID:
+        return False
+    reference = _resolve_pointer(_parse_toml(rule.value_toml), rule.pointer)
+    return _matches(value, reference, {}, ())
+
+
 def evaluate_artifact_rules(rules: list[ArtifactRule], files: dict[str, str]) -> bool:
-    """Require every rule to pass, parsing each referenced JSON file at most once."""
+    """Require every rule to pass, parsing each file once per referenced format."""
     from .numeric_compare import parse_numeric_json
 
-    parsed: dict[str, object] = {}
+    parsed: dict[tuple[str, bool], object] = {}
     for rule in rules:
         content = files.get(rule.path)
         if isinstance(rule, FileAbsent):
@@ -171,12 +226,18 @@ def evaluate_artifact_rules(rules: list[ArtifactRule], files: dict[str, str]) ->
             if rule.needle not in content:
                 return False
         elif not isinstance(rule, FilePresent):
-            if rule.path not in parsed:
+            is_toml = isinstance(rule, TomlEquals)
+            key = (rule.path, is_toml)
+            if key not in parsed:
                 try:
-                    parsed[rule.path] = parse_numeric_json(content)
+                    parsed[key] = _parse_toml(content) if is_toml else parse_numeric_json(content)
                 except ValueError:
                     return False
-            if not _evaluate_json(rule, parsed[rule.path]):
+            if isinstance(rule, TomlEquals):
+                passed = _evaluate_toml(rule, parsed[key])
+            else:
+                passed = _evaluate_json(rule, parsed[key])
+            if not passed:
                 return False
     return True
 

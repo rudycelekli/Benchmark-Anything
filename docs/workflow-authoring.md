@@ -194,12 +194,25 @@ require delete permission.
 | `json-type` | The selected JSON value's type. `integer` requires an integer literal |
 | `json-range` | Inclusive numeric bounds supplied as decimal strings. Either bound may be omitted |
 | `json-absent` | A missing field or out-of-range array index in a valid JSON file |
+| `toml-equals` | Exact typed equality with `value_toml` after parsing both documents. The optional pointer selects the same path from each |
 
 JSON pointers use [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) and start at the file's root.
 Use `""` to select the whole document. JSON checks reject duplicate keys and invalid JSON.
 The user-facing objective should describe the allowed deliverables and their requirements.
 The public task contains inputs and instructions. The private bundle contains the rule definitions
 and the reference. Keep restricted sources in the protected split.
+
+Use `toml-equals` when a configuration's meaning matters. To require all parsed settings to
+match, omit the pointer or set it to `""`. A pointer can restrict the comparison to a selected
+table or value. Comments, equivalent literal formatting and table ordering are ignored.
+Array order and value types are preserved. Duplicate keys or tables, non-finite decimals
+and documents outside the parser's size and depth limits fail. The rule checks document
+content without running a package build or loading the configuration into an application.
+
+```sh
+benchmark-anything artifact-workflow examples/artifact-toml.json --out demo/packaging
+benchmark-anything audit demo/packaging
+```
 
 Compilation runs the reference, no-op, out-of-scope and invalid-path controls. Add independent
 examples of good and bad deliverables before depending on a new task's scores. The example's

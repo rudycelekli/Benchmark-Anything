@@ -83,3 +83,19 @@ had the same SHA-256. This is a maintainer-run test with a synthetic fixture.
 
 [Compare two regression reports](protocol.md#verify-a-reproduction) records verdict
 changes while checking that both reports cover the same frozen inputs.
+
+## TOML grading development check
+
+Two valid and three invalid submissions exercise a
+[synthetic packaging change](../examples/artifact-toml.json).
+The cases cover the reference, equivalent quoting, a commented-out setting,
+a duplicate table, and unrelated metadata drift.
+
+| Check | Correct verdicts | False accepts | False rejects |
+| --- | ---: | ---: | ---: |
+| Two literal substring rules | 1/5 | 3 | 1 |
+| Parsed TOML equality | 5/5 | 0 | 0 |
+
+The assertions are in [the artifact workflow test](../tests/test_artifact_workflow.py).
+These authored cases test a specific failure mode. Independent protected-workflow
+labels are needed to measure grader validity beyond this fixture.
