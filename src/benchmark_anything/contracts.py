@@ -21,6 +21,8 @@ from pydantic import (
     model_validator,
 )
 
+from .artifact_checks import ArtifactRule
+
 
 def nonblank(value: str) -> str:
     if not value.strip():
@@ -150,7 +152,7 @@ class Provenance(Contract):
 
 
 ANSWER_ENVIRONMENTS = frozenset({"json-answer/v1", "json-answer-tolerance/v1"})
-OracleVersion = Literal["text-tree/v1", "json-tolerance/v1", "stateflow/v1"]
+OracleVersion = Literal["text-tree/v1", "json-tolerance/v1", "stateflow/v1", "artifact-rules/v1"]
 
 
 class PublicTask(Contract):
@@ -166,6 +168,7 @@ class PublicTask(Contract):
         "stateflow/v1",
         "json-tolerance/v1",
         "json-answer-tolerance/v1",
+        "artifact-rules/v1",
     ]
     inputs: dict[str, str]
     permitted_actions: list[Literal["write", "delete"]]
@@ -368,12 +371,33 @@ class StateOracle(Contract):
         return self
 
 
-TaskOracle = Annotated[Oracle | ToleranceOracle | StateOracle, Field(discriminator="version")]
+class ArtifactOracle(Contract):
+    version: Literal["artifact-rules/v1"]
+    writable_paths: Annotated[list[str], Field(min_length=1, max_length=64)]
+    rules: Annotated[list[ArtifactRule], Field(min_length=1, max_length=128)]
+    author: Text
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> ArtifactOracle:
+        scope = set(self.writable_paths)
+        if len(scope) != len(self.writable_paths):
+            raise ValueError("artifact writable paths must be unique")
+        validate_tree(dict.fromkeys(scope))
+        if not scope <= {rule.path for rule in self.rules}:
+            raise ValueError("each writable artifact needs an explicit rule")
+        if len(canonical(self)) > MAX_TREE_BYTES:
+            raise ValueError("artifact oracle exceeds size limit")
+        return self
+
+
+TaskOracle = Annotated[
+    Oracle | ToleranceOracle | StateOracle | ArtifactOracle, Field(discriminator="version")
+]
 
 
 def task_oracle_version(task: PublicTask) -> OracleVersion:
-    if task.environment == "stateflow/v1":
-        return "stateflow/v1"
+    if task.environment in {"stateflow/v1", "artifact-rules/v1"}:
+        return task.environment
     if task.environment in {"json-tolerance/v1", "json-answer-tolerance/v1"}:
         return "json-tolerance/v1"
     return "text-tree/v1"

@@ -399,6 +399,30 @@ class Ollama(_Provider):
         }
 
     def propose(self, task: PublicTask) -> Attempt:
+        if task.environment == "artifact-rules/v1":
+            content_type = ["string", "null"] if "delete" in task.permitted_actions else "string"
+            schema = {
+                "type": "object",
+                "required": ["changes"],
+                "additionalProperties": False,
+                "properties": {
+                    "changes": {
+                        "type": "object",
+                        "additionalProperties": {"type": content_type},
+                    }
+                },
+            }
+            return self.propose_json(
+                instructions=(
+                    _PROMPT
+                    + " Every replacement is a string. For a JSON file, encode its entire JSON "
+                    "document as a string value in changes. Escape quotes once for the outer "
+                    r'proposal, as in {"changes":{"example.json":"{"valid":true}"}}.'
+                ),
+                content=_public_task_json(task),
+                schema=schema,
+                limits=task.limits,
+            )
         if task.environment == "stateflow/v1":
             schema = {
                 "type": "object",
@@ -472,7 +496,13 @@ class Ollama(_Provider):
         )
 
     def propose_json(
-        self, *, instructions: str, content: str, schema: dict, limits: Limits, output_path: str
+        self,
+        *,
+        instructions: str,
+        content: str,
+        schema: dict,
+        limits: Limits,
+        output_path: str | None = None,
     ) -> Attempt:
         headers, payload = self._request("", content, limits.max_tokens)
         payload["messages"][0]["content"] = instructions

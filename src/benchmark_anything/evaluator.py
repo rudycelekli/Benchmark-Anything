@@ -1,9 +1,10 @@
-"""Independent, declarative evaluator for the text-tree task contract."""
+"""Independent evaluators for offline benchmark task contracts."""
 
 from __future__ import annotations
 
 from .contracts import (
     ANSWER_ENVIRONMENTS,
+    ArtifactOracle,
     Attempt,
     BenchmarkCase,
     FileOracle,
@@ -35,6 +36,10 @@ def bind(case: BenchmarkCase) -> None:
 
     if task_oracle_version(task) != private.oracle.version:
         raise ValueError("task environment and oracle version do not match")
+    if isinstance(private.oracle, ArtifactOracle):
+        from .artifact_workflow import validate_artifact_binding
+
+        validate_artifact_binding(task, private.oracle)
     if isinstance(private.oracle, StateOracle):
         from .state_workflow import validate_state_binding
 
@@ -76,6 +81,8 @@ def judge(task: PublicTask, oracle: TaskOracle, attempt: Attempt) -> tuple[str, 
         from .state_workflow import grade_stateflow
 
         return grade_stateflow(task, oracle, attempt.changes)
+    if isinstance(oracle, ArtifactOracle) and attempt.changes.keys() - set(oracle.writable_paths):
+        return "fail", "proposal writes outside the declared artifact scope"
     try:
         state = dict(task.inputs)
         for path, content in attempt.changes.items():
@@ -90,6 +97,12 @@ def judge(task: PublicTask, oracle: TaskOracle, attempt: Attempt) -> tuple[str, 
         validate_tree(state)
     except (UnicodeError, ValueError, RecursionError):
         return "invalid_submission", "invalid file map"
+    if isinstance(oracle, ArtifactOracle):
+        from .artifact_checks import evaluate_artifact_rules
+
+        if not evaluate_artifact_rules(oracle.rules, state):
+            return "fail", "one or more artifact requirements were not met"
+        return "pass", "artifact requirements and write scope verified"
     if state.keys() != oracle.expected.keys():
         return "fail", "final file inventory differs"
     for path, expected in oracle.expected.items():
@@ -123,6 +136,10 @@ def audit(case: BenchmarkCase) -> dict:
         from .state_workflow import audit_stateflow
 
         return audit_stateflow(case)
+    if isinstance(private.oracle, ArtifactOracle):
+        from .artifact_workflow import audit_artifact
+
+        return audit_artifact(case)
     expected = private.oracle.expected
     witness = private.witness.changes
     positive = {

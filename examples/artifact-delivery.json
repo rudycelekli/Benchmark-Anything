@@ -1,0 +1,44 @@
+{
+  "schema_version": "artifact-scenario/v1",
+  "id": "artifact-delivery",
+  "family": "delivery-report",
+  "domain": "file-workflow",
+  "objective": "Create report.json with status set to ready and sample_count set to an integer between 2 and 4 inclusive. Do not include the internal_id key. Create handoff.md with the phrase 'Ready for review' and a brief handoff in your own words. Leave intake.txt untouched. You may include other public JSON fields.",
+  "rights_attested": true,
+  "public_export_allowed": true,
+  "provenance": {
+    "source": "Original synthetic delivery example",
+    "source_sha256": "cd1eb6dab4755e89ec4f859726031004fb05da41381782fc1bfbbb5fbff74a12",
+    "source_date": "2026-11-30",
+    "license": "MIT",
+    "permitted_use": "Public synthetic development",
+    "synthetic": true,
+    "known_exposure": "Distributed with source."
+  },
+  "source_group": "delivery-example",
+  "template_group": "delivery-report",
+  "rule_group": "delivery-handoff",
+  "inputs": {"intake.txt": "Two samples reviewed and ready for handoff. Keep this intake record.\n"},
+  "permitted_actions": ["write"],
+  "oracle": {
+    "version": "artifact-rules/v1",
+    "writable_paths": ["report.json", "handoff.md"],
+    "rules": [
+      {"kind": "file-present", "path": "report.json"},
+      {"kind": "file-present", "path": "intake.txt"},
+      {"kind": "json-equals", "path": "report.json", "pointer": "/status", "value_json": "\"ready\""},
+      {"kind": "json-type", "path": "report.json", "pointer": "/sample_count", "expected_type": "integer"},
+      {"kind": "json-range", "path": "report.json", "pointer": "/sample_count", "minimum": "2", "maximum": "4"},
+      {"kind": "json-absent", "path": "report.json", "pointer": "/internal_id"},
+      {"kind": "text-contains", "path": "handoff.md", "needle": "Ready for review"}
+    ],
+    "author": "BenchmarkAnything example authors"
+  },
+  "reference": {
+    "changes": {
+      "report.json": "{\"status\":\"ready\",\"sample_count\":2}",
+      "handoff.md": "# Ready for review\n\nThe delivery report records the reviewed samples.\n"
+    },
+    "author": "BenchmarkAnything example authors"
+  }
+}

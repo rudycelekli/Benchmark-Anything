@@ -259,6 +259,17 @@ def suite_for(
 
     if oracle == "text-tree/v1":
         return suite
+    if oracle == "artifact-rules/v1":
+        return suite.model_copy(
+            update={
+                "measured_construct": "Produce a valid artifact under declared semantic and write-scope checks.",
+                "scoring_rules": "Require all artifact assertions and preserve files outside the declared write scope.",
+                "limitations": [
+                    "Artifact checks cover only their declared properties.",
+                    "Suite validity requires independent review.",
+                ],
+            }
+        )
     if oracle == "json-tolerance/v1":
         return suite.model_copy(
             update={
@@ -275,7 +286,7 @@ def suite_for(
             "population": "Agents that can submit bounded files or ordered tool actions.",
             "scope": "Offline file-state and synthetic tool-state benchmarks.",
             "allowed_tools": ["Read public task inputs and submit the declared artifact."],
-            "scoring_rules": "Apply the per-task oracle. Stateflow may require order and effect counts. Numeric rules apply only at declared JSON values.",
+            "scoring_rules": "Apply the per-task oracle. Stateflow may require order and effect counts. Numeric rules apply only at declared JSON values. Artifact rules check declared properties and write scope.",
             "limitations": [
                 "Stateflow replays submitted action sequences without live tool feedback.",
                 "Suite validity requires independent review.",

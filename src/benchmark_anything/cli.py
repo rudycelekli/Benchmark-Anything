@@ -23,6 +23,13 @@ from .artifact_rubrics import (
     aggregate_rubric,
     panel_review_digest,
 )
+from .artifact_workflow import (
+    MAX_SCENARIO_BYTES as MAX_ARTIFACT_SCENARIO_BYTES,
+)
+from .artifact_workflow import (
+    ArtifactScenario,
+    build_artifact_case,
+)
 from .authoring import generate, git_snapshots, make_case, suite_for
 from .bundles import atomic_json, export, export_public, load_workspace, matching_cases, read_json
 from .composition import append_reviews, compose
@@ -169,6 +176,12 @@ def _parser() -> argparse.ArgumentParser:
     state.add_argument("scenario", type=Path)
     state.add_argument("--out", type=Path, required=True)
 
+    artifact = commands.add_parser(
+        "artifact-workflow", help="compile a text and JSON deliverable with acceptance rules"
+    )
+    artifact.add_argument("scenario", type=Path)
+    artifact.add_argument("--out", type=Path, required=True)
+
     rubric = commands.add_parser(
         "grade-rubric", help="aggregate independent artifact review evidence"
     )
@@ -295,6 +308,7 @@ def _parser() -> argparse.ArgumentParser:
             "dataset-config",
             "dataset-row",
             "state-scenario",
+            "artifact-scenario",
             "state-spec",
             "state-actions",
             "artifact-rubric",
@@ -418,9 +432,16 @@ def main(argv: list[str] | None = None) -> int:
             suite, cases = import_dataset(args.rows, config, author_key=secrets.token_bytes(32))
             bundle, _ = export(args.out, suite, cases)
             _emit({"out": str(args.out), "imported": len(cases), "suite_sha256": digest(bundle)})
-        elif args.command == "state-workflow":
-            scenario = StateScenario.model_validate(read_json(args.scenario, MAX_SCENARIO_BYTES))
-            case = build_state_case(scenario, author_key=secrets.token_bytes(32))
+        elif args.command in {"state-workflow", "artifact-workflow"}:
+            author_key = secrets.token_bytes(32)
+            if args.command == "state-workflow":
+                state = StateScenario.model_validate(read_json(args.scenario, MAX_SCENARIO_BYTES))
+                case = build_state_case(state, author_key=author_key)
+            else:
+                artifact = ArtifactScenario.model_validate(
+                    read_json(args.scenario, MAX_ARTIFACT_SCENARIO_BYTES)
+                )
+                case = build_artifact_case(artifact, author_key=author_key)
             suite = suite_for([case], seed=0, suite_id=case.task.id)
             bundle, _ = export(args.out, suite, [case])
             _emit({"out": str(args.out), "suite_sha256": digest(bundle), "split": case.task.split})
@@ -562,6 +583,7 @@ def main(argv: list[str] | None = None) -> int:
                 "workflow-review": DraftReview,
                 "dataset-config": DatasetConfig,
                 "state-scenario": StateScenario,
+                "artifact-scenario": ArtifactScenario,
                 "state-spec": StateSpec,
                 "state-actions": ActionSequence,
                 "artifact-rubric": Rubric,

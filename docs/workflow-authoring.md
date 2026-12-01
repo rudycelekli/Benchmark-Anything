@@ -6,13 +6,14 @@
 | --- | --- | --- | --- |
 | Authorized answer-labeled JSONL | One question and optional answer choices | Private reference JSON with a salted commitment | Multiple choice, exact strings and structural JSON |
 | Authorized recorded file workflow | Initial files, allowed writes/deletes and task instructions | Captured final file inventory and contents, plus a derived private witness | UTF-8 text and selected JSON structure |
+| Authorized artifact scenario | Inputs, allowed file paths and task instructions | Private acceptance rules, write scope and witness | Multiple valid UTF-8 text and JSON deliverables |
 | Authorized Git change | Selected regular UTF-8 blobs and task instructions | Expected final contents from a selected commit | Terminal file state |
 
 The [frontier census](frontier-benchmark-census.md) covers current and historical benchmarks using
 these patterns. Recreating a named benchmark requires its own authorized assets, task selection,
-harness, scoring rules and independent parity checks. Desktop and browser interaction, connected-app
-simulation, code execution against private regression tests, image and video inputs, numerical
-tolerances and rubric-based grading need dedicated runtimes or evaluators.
+harness, scoring rules and independent parity checks. Dedicated evaluators cover exact-decimal numeric tolerances, disconnected tool-state simulations
+and aggregation of independent rubric reviews. Desktop and browser interaction, code execution
+against private regression tests, and direct image and video scoring require separate runtimes.
 
 ## Import answer-labeled datasets
 
@@ -136,3 +137,42 @@ before comparing systems.
 
 SDK authors can also use `make_case(..., tolerances={"report.json": [NumericToleranceRule(...)]})`
 with `report.json` in `json_paths`. The SDK rule points into the whole file.
+
+## Grade deliverables with multiple valid answers
+
+An artifact scenario defines the initial text files, paths the agent may change, acceptance rules
+and one valid reference proposal. Compile and audit the included synthetic example.
+
+```sh
+benchmark-anything schema artifact-scenario
+benchmark-anything artifact-workflow examples/artifact-delivery.json --out demo/delivery
+benchmark-anything audit demo/delivery
+cat > demo/delivery-proposal.json <<'JSON'
+{"changes":{"report.json":"{\"status\":\"ready\",\"sample_count\":4}","handoff.md":"Ready for review. The final delivery is attached."}}
+JSON
+benchmark-anything verify demo/delivery --task artifact-delivery --proposal demo/delivery-proposal.json
+```
+
+Every rule must pass. Files outside the declared writable paths stay untouched. A proposal that
+resubmits a protected file with identical bytes still fails the write-scope check. Deletes also
+require delete permission.
+
+| Rule | Checks |
+| --- | --- |
+| `file-present` / `file-absent` | Whether the final tree contains the named path |
+| `text-contains` | A literal case-sensitive substring |
+| `json-equals` | Exact structural equality at the pointer against the raw JSON in `value_json` |
+| `json-type` | The selected JSON value's type. `integer` requires an integer literal |
+| `json-range` | Inclusive numeric bounds supplied as decimal strings. Either bound may be omitted |
+| `json-absent` | A missing field or out-of-range array index in a valid JSON file |
+
+JSON pointers use [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) and start at the file's root.
+Use `""` to select the whole document. JSON checks reject duplicate keys and invalid JSON.
+The user-facing objective should describe the allowed deliverables and their requirements.
+The public task contains inputs and instructions. The private bundle contains the rule definitions
+and the reference. Keep restricted sources in the protected split.
+
+Compilation runs the reference, no-op, out-of-scope and invalid-path controls. Add independent
+examples of good and bad deliverables before depending on a new task's scores. The example's
+substring check measures whether the phrase occurs. Assessing the quality of the handoff requires
+additional evidence, such as an independently reviewed rubric.

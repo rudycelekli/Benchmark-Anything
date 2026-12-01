@@ -137,3 +137,14 @@ Stateflow checks the final record store, required action order and mutation coun
 private oracle. It can detect a duplicate write or an out-of-scope write that was later reversed.
 The rubric command aggregates supplied evidence-linked ratings and exposes missing or disputed
 criteria. The sample ratings are synthetic. See the [stateful evaluation guide](docs/stateful-runtime-design.md).
+
+## Score deliverables with more than one valid answer
+
+```sh
+benchmark-anything artifact-workflow examples/artifact-delivery.json --out demo/delivery
+benchmark-anything audit demo/delivery
+```
+
+Artifact workflows check text and JSON deliverables for required files, phrases, exact values,
+types, missing fields and numeric ranges. Only declared paths may change. See the
+[artifact workflow guide](docs/workflow-authoring.md#grade-deliverables-with-multiple-valid-answers).

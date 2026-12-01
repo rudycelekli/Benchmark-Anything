@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (0.5.0a2)
+## Unreleased (0.5.0a3)
+
+- Compile text and JSON deliverables with seven declarative checks and explicit mutable file paths.
+- Accept different outputs that satisfy the same rules, protect existing inputs outside the
+  writable scope and mix artifact tasks with existing evaluator formats.
+
 
 - Verify public release checksums and run the demo from a clean install.
 - Import numeric JSON answer benchmarks and score named values with exact-decimal absolute
