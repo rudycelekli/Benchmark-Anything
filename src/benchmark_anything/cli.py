@@ -289,6 +289,16 @@ def _parser() -> argparse.ArgumentParser:
     comparison.add_argument("--plan", type=Path, required=True)
     comparison.add_argument("--labels", type=Path, nargs=2, required=True)
     comparison.add_argument("--adjudication", type=Path)
+    comparison.add_argument("--registration", type=Path)
+    comparison.add_argument("--registration-sha256")
+
+    registration = commands.add_parser(
+        "register-oracle-comparison", help="freeze a matched evaluator comparison and its criteria"
+    )
+    registration.add_argument("workspace", type=Path, help="baseline workspace that owns the panel")
+    registration.add_argument("challenger", type=Path)
+    registration.add_argument("--plan", type=Path, required=True)
+    registration.add_argument("--criteria", type=Path, required=True)
 
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
@@ -341,6 +351,7 @@ def _parser() -> argparse.ArgumentParser:
             "release-evidence",
             "candidate-panel",
             "blind-review-plan",
+            "oracle-comparison-criteria",
             "blind-review-labels",
             "blind-review-adjudication",
             "workflow-capture",
@@ -571,6 +582,7 @@ def main(argv: list[str] | None = None) -> int:
             "audit-blind-review",
             "audit-blind-panel",
             "compare-oracles",
+            "register-oracle-comparison",
         }:
             from .blind_review import (
                 BlindAdjudication,
@@ -586,6 +598,17 @@ def main(argv: list[str] | None = None) -> int:
             plan = BlindReviewPlan.model_validate(read_json(args.plan))
             if args.command == "oracle-review-packet":
                 _emit(make_review_packet(public, private, plan))
+            elif args.command == "register-oracle-comparison":
+                from .oracle_comparison import OracleComparisonCriteria, register_oracle_comparison
+
+                registration = register_oracle_comparison(
+                    (public, private),
+                    load_workspace(args.challenger),
+                    plan,
+                    OracleComparisonCriteria.model_validate(read_json(args.criteria)),
+                )
+                _emit(registration)
+                print(f"Registration SHA-256 {digest(registration)}", file=sys.stderr)
             elif args.command == "audit-blind-review":
                 labels = BlindReviewLabels.model_validate(read_json(args.labels))
                 _emit(audit_blind_review(public, private, plan, labels))
@@ -602,18 +625,28 @@ def main(argv: list[str] | None = None) -> int:
                         else None
                     )
                     if args.command == "compare-oracles":
-                        from .oracle_comparison import compare_oracles
+                        from .oracle_comparison import OracleComparisonRegistration, compare_oracles
 
-                        _emit(
-                            compare_oracles(
-                                (public, private),
-                                load_workspace(args.challenger),
-                                plan,
-                                first,
-                                second,
-                                adjudication,
+                        registration = (
+                            OracleComparisonRegistration.model_validate(
+                                read_json(args.registration)
                             )
+                            if args.registration
+                            else None
                         )
+                        report = compare_oracles(
+                            (public, private),
+                            load_workspace(args.challenger),
+                            plan,
+                            first,
+                            second,
+                            adjudication,
+                            registration=registration,
+                            registration_sha256=args.registration_sha256,
+                        )
+                        _emit(report)
+                        if registration is not None and report["gate"]["decision"] != "ACCEPT":
+                            return 1
                     else:
                         _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
         elif args.command == "replay":
@@ -700,6 +733,10 @@ def main(argv: list[str] | None = None) -> int:
                         "blind-review-adjudication": BlindAdjudication,
                     }
                 )
+            if args.object == "oracle-comparison-criteria":
+                from .oracle_comparison import OracleComparisonCriteria
+
+                models["oracle-comparison-criteria"] = OracleComparisonCriteria
             if args.object == "candidate-panel":
                 from .oracle_study import CandidatePanel
 

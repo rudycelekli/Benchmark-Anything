@@ -136,3 +136,146 @@ def test_compare_oracles_cli(comparison, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == compare_oracles(
         baseline, challenger, plan, first, second
     )
+
+
+def test_registration_is_frozen_and_cannot_be_reused_for_another_pair(comparison, monkeypatch):
+    from benchmark_anything import oracle_comparison as module
+
+    baseline, challenger, plan, first, second, *_ = comparison
+
+    def reject_grading(*args, **kwargs):
+        pytest.fail("registration or validation must not grade submissions")
+
+    monkeypatch.setattr(module, "audit_blind_panel", reject_grading)
+    registration = module.register_oracle_comparison(
+        baseline, challenger, plan, module.OracleComparisonCriteria()
+    )
+    original_digest = digest(registration)
+    changed = registration.model_copy(deep=True)
+    changed.criteria.maximum_regressions = 1
+    with pytest.raises(ValueError, match="digest differs"):
+        module.compare_oracles(
+            baseline,
+            challenger,
+            plan,
+            first,
+            second,
+            registration=changed,
+            registration_sha256=original_digest,
+        )
+    with pytest.raises(ValueError, match="suite pair"):
+        module.compare_oracles(
+            baseline,
+            baseline,
+            plan,
+            first,
+            second,
+            registration=registration,
+            registration_sha256=original_digest,
+        )
+    with pytest.raises(ValueError, match="both a registration"):
+        module.compare_oracles(baseline, challenger, plan, first, second, registration=registration)
+
+
+def test_registered_gate_distinguishes_rejection_inconclusive_and_acceptance(comparison):
+    from benchmark_anything.blind_review import BlindAdjudication, ReviewLabel
+    from benchmark_anything.oracle_comparison import (
+        OracleComparisonCriteria,
+        register_oracle_comparison,
+    )
+
+    baseline, challenger, plan, first, second, *_ = comparison
+
+    def evaluate(criteria, adjudication=None):
+        registration = register_oracle_comparison(baseline, challenger, plan, criteria)
+        return compare_oracles(
+            baseline,
+            challenger,
+            plan,
+            first,
+            second,
+            adjudication,
+            registration=registration,
+            registration_sha256=digest(registration),
+        )["gate"]
+
+    rejected = evaluate(OracleComparisonCriteria())
+    assert rejected["decision"] == "REJECT"
+    assert rejected["checks"]["maximum_regressions"]["observed"] == 1
+    permissive = OracleComparisonCriteria(maximum_regressions=1, maximum_false_rejects=1)
+    preliminary = evaluate(permissive)
+    assert preliminary["decision"] == "INCONCLUSIVE"
+    assert preliminary["checks"]["resolved_labels"]["observed"] == 1
+    missing = next(ref for ref, label in second.labels.items() if label.label == "abstain")
+    adjudication = BlindAdjudication(
+        schema_version="blind-review-adjudication/v1",
+        packet_sha256=first.packet_sha256,
+        ballot_sha256=[digest(first), digest(second)],
+        adjudicator="independent-fixture-adjudicator",
+        labels={missing: ReviewLabel(label="invalid", rationale="Synthetic resolution.")},
+    )
+    accepted = evaluate(permissive, adjudication)
+    assert accepted["decision"] == "ACCEPT"
+    assert accepted["checks"]["minimum_fixed"]["observed"] == 2
+
+
+def test_cli_registered_comparison_emits_rejection_and_nonzero_exit(comparison, tmp_path, capsys):
+    _, _, plan, first, second, baseline_path, challenger_path, _ = comparison
+    for name, value in (("plan", plan), ("first", first), ("second", second), ("criteria", {})):
+        atomic_json(tmp_path / f"{name}.json", value)
+    args = [str(baseline_path), str(challenger_path), "--plan", str(tmp_path / "plan.json")]
+    assert (
+        main(["register-oracle-comparison", *args, "--criteria", str(tmp_path / "criteria.json")])
+        == 0
+    )
+    result = capsys.readouterr()
+    registration = json.loads(result.out)
+    assert result.err.strip() == f"Registration SHA-256 {digest(registration)}"
+    atomic_json(tmp_path / "registration.json", registration)
+    assert (
+        main(
+            [
+                "compare-oracles",
+                *args,
+                "--labels",
+                str(tmp_path / "first.json"),
+                str(tmp_path / "second.json"),
+                "--registration",
+                str(tmp_path / "registration.json"),
+                "--registration-sha256",
+                digest(registration),
+            ]
+        )
+        == 1
+    )
+    assert json.loads(capsys.readouterr().out)["gate"]["decision"] == "REJECT"
+
+
+def test_registered_gate_never_accepts_a_critical_false_accept(comparison):
+    from benchmark_anything.oracle_comparison import (
+        OracleComparisonCriteria,
+        register_oracle_comparison,
+    )
+
+    baseline, _, plan, first, second, *_ = comparison
+    plan = plan.model_copy(deep=True)
+    next(proposal for proposal in plan.proposals if proposal.id == "incomplete").critical = True
+    packet = make_review_packet(*baseline, plan)
+    first, second = (
+        ballot.model_copy(update={"packet_sha256": packet["packet_sha256"]})
+        for ballot in (first, second)
+    )
+    criteria = OracleComparisonCriteria(minimum_fixed=0, maximum_false_accepts=1)
+    registration = register_oracle_comparison(baseline, baseline, plan, criteria)
+    report = compare_oracles(
+        baseline,
+        baseline,
+        plan,
+        first,
+        second,
+        registration=registration,
+        registration_sha256=digest(registration),
+    )
+    assert report["gate"]["checks"]["maximum_false_accepts"]["status"] == "ACCEPT"
+    assert report["gate"]["checks"]["critical_false_accepts"]["status"] == "REJECT"
+    assert report["gate"]["decision"] == "REJECT"

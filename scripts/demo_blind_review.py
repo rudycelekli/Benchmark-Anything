@@ -17,12 +17,16 @@ from benchmark_anything.blind_review import (
 )
 from benchmark_anything.bundles import export, read_json
 from benchmark_anything.contracts import canonical, digest
-from benchmark_anything.oracle_comparison import compare_oracles
+from benchmark_anything.oracle_comparison import (
+    OracleComparisonCriteria,
+    compare_oracles,
+    register_oracle_comparison,
+)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "artifact-delivery.json"
 
 
-def demo(*, panel: bool = False, comparison: bool = False) -> dict:
+def demo(*, panel: bool = False, comparison: bool = False, registered: bool = False) -> dict:
     scenario = ArtifactScenario.model_validate(read_json(EXAMPLE))
     case = build_artifact_case(scenario, author_key=b"public-blind-review-demo-key-v1!")
     suite = suite_for([case], seed=0, suite_id="blind-review-demo")
@@ -64,6 +68,23 @@ def demo(*, panel: bool = False, comparison: bool = False) -> dict:
                 ],
             }
         )
+        registration = None
+        if comparison or registered:
+            extra_rule = TextContains(
+                kind="text-contains", path="handoff.md", needle="records the reviewed samples"
+            )
+            oracle = scenario.oracle.model_copy(
+                update={"rules": [*scenario.oracle.rules, extra_rule]}
+            )
+            revised = build_artifact_case(
+                scenario.model_copy(update={"oracle": oracle}),
+                author_key=b"public-blind-review-demo-key-v1!",
+            )
+            challenger = export(Path(work) / "challenger", suite, [revised])
+            if registered:
+                registration = register_oracle_comparison(
+                    (public, private), challenger, plan, OracleComparisonCriteria()
+                )
         packet = make_review_packet(public, private, plan)
         labels = {}
         for identifier, entry in packet["candidates"].items():
@@ -77,7 +98,7 @@ def demo(*, panel: bool = False, comparison: bool = False) -> dict:
                 "labels": labels,
             }
         )
-        if panel or comparison:
+        if panel or comparison or registered:
             disputed = next(
                 ref
                 for ref, entry in packet["candidates"].items()
@@ -94,20 +115,16 @@ def demo(*, panel: bool = False, comparison: bool = False) -> dict:
                 adjudicator="fixture-adjudicator",
                 labels={disputed: decisions.labels[disputed]},
             )
-            if comparison:
-                extra_rule = TextContains(
-                    kind="text-contains", path="handoff.md", needle="records the reviewed samples"
-                )
-                oracle = scenario.oracle.model_copy(
-                    update={"rules": [*scenario.oracle.rules, extra_rule]}
-                )
-                revised = build_artifact_case(
-                    scenario.model_copy(update={"oracle": oracle}),
-                    author_key=b"public-blind-review-demo-key-v1!",
-                )
-                challenger = export(Path(work) / "challenger", suite, [revised])
+            if comparison or registered:
                 paired = compare_oracles(
-                    (public, private), challenger, plan, decisions, other, resolution
+                    (public, private),
+                    challenger,
+                    plan,
+                    decisions,
+                    other,
+                    resolution,
+                    registration=registration,
+                    registration_sha256=digest(registration) if registration else None,
                 )
                 assert paired["transitions"] == {
                     "both_correct": 1,
@@ -116,6 +133,8 @@ def demo(*, panel: bool = False, comparison: bool = False) -> dict:
                     "regression": 1,
                     "abstain": 0,
                 }
+                if registered:
+                    assert paired["gate"]["decision"] == "REJECT"
                 return paired
             report = audit_blind_panel(public, private, plan, decisions, other, resolution)
             assert preliminary["confusion"]["abstain"] == 1
@@ -139,5 +158,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--panel", action="store_true", help="exercise two ballots and adjudication")
     mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
+    mode.add_argument("--gate", action="store_true", help="exercise a registered promotion gate")
     args = parser.parse_args()
-    print(canonical(demo(panel=args.panel, comparison=args.compare)).decode())
+    print(canonical(demo(panel=args.panel, comparison=args.compare, registered=args.gate)).decode())

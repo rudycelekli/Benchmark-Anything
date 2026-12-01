@@ -122,6 +122,36 @@ rejects a previously accepted incomplete handoff but also rejects a valid altern
 Both graders make one error on the three submissions. The paired report reveals the tradeoff
 that the aggregate count hides.
 
+## Freeze promotion criteria before scoring
+
+Create a registration before collecting reviewer labels or inspecting a score. The command
+binds the baseline, challenger, review packet, package version and thresholds. It never
+grades a submission. Save the printed SHA-256 in the study record independently of the
+registration file. The digest identifies the frozen content. A dated study record or
+external timestamp establishes when it was registered.
+
+```sh
+benchmark-anything schema oracle-comparison-criteria
+benchmark-anything register-oracle-comparison BASELINE CHALLENGER --plan PLAN.json \
+  --criteria CRITERIA.json > REGISTRATION.json
+benchmark-anything compare-oracles BASELINE CHALLENGER --plan PLAN.json \
+  --labels FIRST.json SECOND.json --adjudication RESOLUTION.json \
+  --registration REGISTRATION.json --registration-sha256 "$FROZEN_REGISTRATION_SHA256"
+python scripts/demo_blind_review.py --gate
+```
+
+An empty JSON object for criteria uses the conservative defaults. The panel must contain at
+least one valid and one invalid scored pair and at least one fixed error. Regressions, remaining
+false accepts, and remaining false rejects must be zero. The thresholds can be set in the
+criteria file. A critical false accept always rejects the candidate. Missing coverage or
+unresolved labels keep a passing candidate inconclusive. A known violation of a maximum
+still rejects it. Registered comparisons return a nonzero exit code for rejection or
+inconclusive evidence and print the full report in either case.
+
+These are operational decisions about the fixed panel. A preregistered scientific study
+also pins the exact software artifact and sampling design and justifies its coverage and
+uncertainty targets.
+
 ## Next qualification gate
 
 On a protected suite of authorized workflows, freeze candidate-generation and sampling plans
