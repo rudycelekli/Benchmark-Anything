@@ -329,6 +329,13 @@ def _parser() -> argparse.ArgumentParser:
     external.add_argument("--adjudication", type=Path)
     external.add_argument("--verdicts", type=Path, required=True)
 
+    freeze = commands.add_parser(
+        "freeze-regression", help="validate expected verdicts and write a frozen manifest"
+    )
+    freeze.add_argument("workspace", type=Path)
+    freeze.add_argument("--plan", type=Path, required=True)
+    freeze.add_argument("--out", type=Path, required=True)
+
     regression = commands.add_parser(
         "check-regression", help="check fixed evaluator verdicts for CI"
     )
@@ -385,6 +392,7 @@ def _parser() -> argparse.ArgumentParser:
             "review",
             "release-evidence",
             "evaluator-regression",
+            "evaluator-regression-plan",
             "candidate-panel",
             "blind-review-plan",
             "oracle-comparison-criteria",
@@ -723,6 +731,21 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     else:
                         _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
+        elif args.command == "freeze-regression":
+            from .regression import RegressionPlan, freeze_regression
+
+            public, private = load_workspace(args.workspace)
+            plan = RegressionPlan.model_validate(read_json(args.plan))
+            manifest, report = freeze_regression(public, private, plan)
+            if manifest is None:
+                _emit({**report, "manifest_written": False})
+                return 1
+            args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with exclusive_sidecar(Path(str(args.out) + ".lock")):
+                if args.out.exists() or args.out.is_symlink():
+                    raise FileExistsError(f"regression manifest destination exists: {args.out}")
+                atomic_json(args.out, manifest)
+            _emit({**report, "manifest_written": True, "out": str(args.out)})
         elif args.command == "check-regression":
             from .regression import RegressionManifest, check_regressions
 
@@ -824,10 +847,15 @@ def main(argv: list[str] | None = None) -> int:
                 from .external_oracle import ExternalOracleVerdicts
 
                 models["external-oracle-verdicts"] = ExternalOracleVerdicts
-            if args.object == "evaluator-regression":
-                from .regression import RegressionManifest
+            if args.object in {"evaluator-regression", "evaluator-regression-plan"}:
+                from .regression import RegressionManifest, RegressionPlan
 
-                models["evaluator-regression"] = RegressionManifest
+                models.update(
+                    {
+                        "evaluator-regression": RegressionManifest,
+                        "evaluator-regression-plan": RegressionPlan,
+                    }
+                )
             if args.object == "file-capture-config":
                 from .file_capture import FileCaptureConfig
 

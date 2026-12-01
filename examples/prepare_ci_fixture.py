@@ -6,7 +6,7 @@ from pathlib import Path
 from benchmark_anything.bundles import atomic_json, load_workspace, matching_cases
 from benchmark_anything.contracts import canonical, digest, strict_json
 from benchmark_anything.demo import run_demo
-from benchmark_anything.regression import RegressionManifest
+from benchmark_anything.regression import RegressionManifest, RegressionPlan
 
 SUITE_SHA256 = "b46c88e24362dec91cdd57dd36fdc469ba6206d6349fb7e4fc1f4b2009c9006e"
 
@@ -35,16 +35,19 @@ def prepare(directory: Path) -> None:
         ("empty-submission", "fail", {}),
         ("invalid-action-document", "invalid_submission", {"actions.json": "{"}),
     ]
-    manifest = RegressionManifest.model_validate(
+    plan = RegressionPlan.model_validate(
         {
-            "schema_version": "evaluator-regression/v1",
-            "suite_sha256": SUITE_SHA256,
+            "schema_version": "evaluator-regression-plan/v1",
             "checks": [
                 {"id": identifier, "task_id": case.task.id, "expected": verdict, "changes": changes}
                 for identifier, verdict, changes in expected
             ],
         }
     )
+    manifest = RegressionManifest(
+        schema_version="evaluator-regression/v1", suite_sha256=SUITE_SHA256, checks=plan.checks
+    )
+    atomic_json(directory / "plan.json", plan)
     atomic_json(directory / "manifest.json", manifest)
 
 

@@ -50,12 +50,14 @@ jobs:
               outputs.write(f"wheel={wheel.as_posix()}\n")
       - name: Prepare permission-scoped regression fixture
         run: uv run --no-sync python examples/prepare_ci_fixture.py evaluator-ci-fixture
+      - name: Freeze reviewed expected verdicts
+        run: uv run --no-sync benchmark-anything freeze-regression evaluator-ci-fixture/workspace --plan evaluator-ci-fixture/plan.json --out evaluator-ci-fixture/frozen.json
       - name: Dogfood the evaluator regression action
         id: regression
         uses: ./
         with:
           workspace: evaluator-ci-fixture/workspace
-          manifest: evaluator-ci-fixture/manifest.json
+          manifest: evaluator-ci-fixture/frozen.json
           wheel-path: ${{ steps.build-receipt.outputs.wheel }}
           report-path: evaluator-ci-fixture/report.json
       - name: Verify the action outputs
@@ -77,7 +79,7 @@ jobs:
           from pathlib import Path
 
           directory = Path("evaluator-ci-fixture")
-          manifest = json.loads((directory / "manifest.json").read_text())
+          manifest = json.loads((directory / "frozen.json").read_text())
           row = next(row for row in manifest["checks"] if row["id"] == "duplicate-update")
           row["expected"] = "pass"
           (directory / "drift.json").write_text(json.dumps(manifest))

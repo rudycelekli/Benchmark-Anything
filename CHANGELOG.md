@@ -3,6 +3,7 @@
 ## Unreleased (0.5.0a4)
 
 - Add suite-bound evaluator regression checks and a reusable GitHub Action with retained reports.
+- Freeze authored regression plans into manifests only after the expected verdicts match.
 
 - Capture explicitly selected text files from before and after directories for workflow compilation.
 

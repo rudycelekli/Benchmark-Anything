@@ -21,18 +21,39 @@ class RegressionCheck(Contract):
     changes: dict[str, str | None]
 
 
-class RegressionManifest(Contract):
-    schema_version: Literal["evaluator-regression/v1"]
-    suite_sha256: Digest
+class _RegressionChecks(Contract):
     checks: Annotated[list[RegressionCheck], Field(min_length=1, max_length=10_000)]
 
     @model_validator(mode="after")
-    def unique_checks(self) -> RegressionManifest:
+    def unique_checks(self) -> _RegressionChecks:
         if len({row.id for row in self.checks}) != len(self.checks):
             raise ValueError("regression check IDs must be unique")
         if len({(row.task_id, digest(row.changes)) for row in self.checks}) != len(self.checks):
             raise ValueError("regression proposals must be unique per task")
         return self
+
+
+class RegressionPlan(_RegressionChecks):
+    schema_version: Literal["evaluator-regression-plan/v1"]
+
+
+class RegressionManifest(_RegressionChecks):
+    schema_version: Literal["evaluator-regression/v1"]
+    suite_sha256: Digest
+
+
+def freeze_regression(
+    public: PublicBundle, private: PrivateBundle, plan: RegressionPlan
+) -> tuple[RegressionManifest | None, dict]:
+    """Bind author-supplied expectations and report mismatches before promotion."""
+    plan = RegressionPlan.model_validate(plan.model_dump(mode="python"))
+    manifest = RegressionManifest(
+        schema_version="evaluator-regression/v1",
+        suite_sha256=digest(public),
+        checks=plan.checks,
+    )
+    report = check_regressions(public, private, manifest)
+    return (manifest if report["passed"] else None), report
 
 
 def check_regressions(

@@ -76,3 +76,45 @@ def test_bad_manifests_are_rejected_before_scoring(frozen, monkeypatch, change):
     monkeypatch.setattr(regression, "judge", unexpected_judge)
     with pytest.raises(ValueError):
         regression.check_regressions(public, private, manifest)
+
+
+def test_freeze_writes_a_matching_manifest_and_refuses_to_overwrite(frozen, tmp_path, capsys):
+    from benchmark_anything.bundles import read_json
+
+    workspace, _, _, manifest = frozen
+    plan = tmp_path / "plan.json"
+    out = tmp_path / "evidence" / "manifest.json"
+    atomic_json(
+        plan,
+        {
+            "schema_version": "evaluator-regression-plan/v1",
+            "checks": manifest.model_dump()["checks"],
+        },
+    )
+    args = ["freeze-regression", str(workspace), "--plan", str(plan), "--out", str(out)]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["manifest_written"] is True
+    assert result["manifest_sha256"] == digest(manifest)
+    assert RegressionManifest.model_validate(read_json(out)) == manifest
+    assert main(args) == 2
+    assert "destination exists" in capsys.readouterr().err
+    assert digest(read_json(out)) == digest(manifest)
+
+
+def test_freeze_never_promotes_a_disagreed_expectation(frozen, tmp_path, capsys):
+    workspace, public, private, manifest = frozen
+    manifest.checks[0].expected = "fail"
+    plan = regression.RegressionPlan(
+        schema_version="evaluator-regression-plan/v1", checks=manifest.checks
+    )
+    refused, report = regression.freeze_regression(public, private, plan)
+    assert refused is None and report["mismatches"] == ["accepted"]
+    path = tmp_path / "plan.json"
+    atomic_json(path, plan)
+    out = tmp_path / "manifest.json"
+    assert main(["freeze-regression", str(workspace), "--plan", str(path), "--out", str(out)]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["manifest_written"] is False
+    assert result["mismatches"] == ["accepted"]
+    assert not out.exists()

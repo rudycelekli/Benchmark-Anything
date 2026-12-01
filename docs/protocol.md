@@ -101,11 +101,17 @@ expectations separately from the evaluator under test. The command checks them w
 running a model or reading a provider credential.
 
 ```sh
-benchmark-anything schema evaluator-regression
+benchmark-anything schema evaluator-regression-plan
 python examples/prepare_ci_fixture.py demo/evaluator-ci
+benchmark-anything freeze-regression demo/evaluator-ci/workspace \
+  --plan demo/evaluator-ci/plan.json --out demo/evaluator-ci/frozen.json
 benchmark-anything check-regression demo/evaluator-ci/workspace \
-  --manifest demo/evaluator-ci/manifest.json
+  --manifest demo/evaluator-ci/frozen.json
 ```
+
+The plan contains explicit expected verdicts. The freeze command binds them to the current
+suite digest and checks them before writing a new manifest. A disagreement prints a report
+and leaves the destination empty. Use the resulting manifest and workspace together in CI.
 
 The synthetic example includes correct actions, equivalent JSON layout, reversed order,
 a duplicate write, an empty proposal, and a malformed action document. Keep submitted
