@@ -63,6 +63,11 @@ benchmark-anything baseline --out runs/my-baseline
 
 The second command saves the workspace, per-attempt evidence, and replay reports in a new directory.
 
+## Keep grading stable in CI
+
+The source candidate includes [offline evaluator regression checks](docs/protocol.md#run-evaluator-regression-checks-in-ci).
+Freeze known-good and known-bad submissions and fail a pull request if an expected verdict changes.
+
 ## Create your first benchmark
 
 The unreleased source build includes an editable starter catalog. List the available starters,

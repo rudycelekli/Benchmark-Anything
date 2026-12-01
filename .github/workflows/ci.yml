@@ -26,24 +26,44 @@ jobs:
       - run: uv run --no-sync ruff format --check src tests examples scripts
       - run: uv run --no-sync pytest -q
       - run: uv build
-      - name: Run the offline baseline from a clean wheel install
+      - name: Run the offline baseline and evaluator regression from a clean wheel install
         shell: python
         run: |
           import json
           import subprocess
           from pathlib import Path
+          from tempfile import TemporaryDirectory
 
           wheel, = Path("dist").glob("*.whl")
-          output = subprocess.check_output(
-              [
-                  "uv", "tool", "run", "--isolated", "--python", "${{ matrix.python }}",
-                  "--from", str(wheel.resolve()), "benchmark-anything", "baseline",
-              ],
-              text=True,
-          )
-          report = json.loads(output)
-          assert report["verified"] and report["tasks"] == 100, report
-          print(output)
+          python = "${{ matrix.python }}"
+
+          def installed(*arguments):
+              output = subprocess.check_output(
+                  [
+                      "uv", "tool", "run", "--isolated", "--python", python,
+                      "--from", str(wheel.resolve()), "benchmark-anything", *arguments,
+                  ],
+                  text=True,
+              )
+              print(output)
+              return json.loads(output)
+
+          baseline = installed("baseline")
+          assert baseline["verified"] and baseline["tasks"] == 100, baseline
+          with TemporaryDirectory() as work:
+              fixture = Path(work) / "fixture"
+              subprocess.run(
+                  [
+                      "uv", "run", "--no-sync", "python",
+                      "examples/prepare_ci_fixture.py", str(fixture),
+                  ],
+                  check=True,
+              )
+              result = installed(
+                  "check-regression", str(fixture / "workspace"),
+                  "--manifest", str(fixture / "manifest.json"),
+              )
+              assert result["passed"] and result["matched"] == result["checked"] == 6, result
 
   docker:
     runs-on: ubuntu-latest

@@ -2,6 +2,8 @@
 
 ## Unreleased (0.5.0a4)
 
+- Add suite-bound evaluator regression checks and exercise them from clean wheels in CI.
+
 - Capture explicitly selected text files from before and after directories for workflow compilation.
 
 - Ship editable authoring starters for file workflows, artifact checks, and labeled datasets.

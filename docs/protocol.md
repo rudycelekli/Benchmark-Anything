@@ -92,3 +92,30 @@ suite, budget and adapter configuration. `pass-at-k -k 2 RUN1.json RUN2.json` ca
 task-level combinatorial estimator with infrastructure outcomes counted separately. Track provider
 revision and sampling independence in the study protocol. Repeats increase attempt counts while
 task counts stay fixed.
+
+## Run evaluator regression checks in CI
+
+Use a private evaluator workspace and a manifest of known verdicts. A manifest fixes the
+suite digest and the submitted changes and expected verdict for each check. Author those
+expectations separately from the evaluator under test. The command checks them without
+running a model or reading a provider credential.
+
+```sh
+benchmark-anything schema evaluator-regression
+python examples/prepare_ci_fixture.py demo/evaluator-ci
+benchmark-anything check-regression demo/evaluator-ci/workspace \
+  --manifest demo/evaluator-ci/manifest.json
+```
+
+The synthetic example includes correct actions, equivalent JSON layout, reversed order,
+a duplicate write, an empty proposal, and a malformed action document. Keep submitted
+proposals and the evaluator workspace private when using restricted cases. The report includes
+proposal digests and verdicts, so it also belongs with the evaluator for protected tasks.
+
+The check emits JSON with expected and actual verdicts. Exit `0` means every check matched.
+Exit `1` means at least one verdict drifted. Exit `2` covers invalid inputs, including a
+manifest bound to another suite. Point the command at the same frozen workspace in each
+CI run to test software changes against the same scoring policy. To compare two intentionally
+different scoring policies on the same labeled submissions, use `compare-oracles`.
+
+The [package workflow](../.github/workflows/ci.yml) runs the example from a clean wheel.

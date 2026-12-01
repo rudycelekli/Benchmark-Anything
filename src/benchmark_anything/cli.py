@@ -329,6 +329,12 @@ def _parser() -> argparse.ArgumentParser:
     external.add_argument("--adjudication", type=Path)
     external.add_argument("--verdicts", type=Path, required=True)
 
+    regression = commands.add_parser(
+        "check-regression", help="check fixed evaluator verdicts for CI"
+    )
+    regression.add_argument("workspace", type=Path)
+    regression.add_argument("--manifest", type=Path, required=True)
+
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
     reproducibility.add_argument("--run", type=Path, required=True)
@@ -378,6 +384,7 @@ def _parser() -> argparse.ArgumentParser:
             "run",
             "review",
             "release-evidence",
+            "evaluator-regression",
             "candidate-panel",
             "blind-review-plan",
             "oracle-comparison-criteria",
@@ -716,6 +723,15 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     else:
                         _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
+        elif args.command == "check-regression":
+            from .regression import RegressionManifest, check_regressions
+
+            public, private = load_workspace(args.workspace)
+            report = check_regressions(
+                public, private, RegressionManifest.model_validate(read_json(args.manifest))
+            )
+            _emit(report)
+            return 0 if report["passed"] else 1
         elif args.command == "replay":
             public, private = load_workspace(args.workspace)
             run_record = Run.model_validate(read_json(args.run))
@@ -808,6 +824,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .external_oracle import ExternalOracleVerdicts
 
                 models["external-oracle-verdicts"] = ExternalOracleVerdicts
+            if args.object == "evaluator-regression":
+                from .regression import RegressionManifest
+
+                models["evaluator-regression"] = RegressionManifest
             if args.object == "file-capture-config":
                 from .file_capture import FileCaptureConfig
 
