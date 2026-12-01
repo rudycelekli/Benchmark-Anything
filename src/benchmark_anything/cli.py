@@ -285,6 +285,12 @@ def _parser() -> argparse.ArgumentParser:
     packet.add_argument("workspace", type=Path)
     packet.add_argument("--plan", type=Path, required=True)
 
+    review_page = commands.add_parser(
+        "oracle-review-page", help="render a blinded review packet as an offline ballot page"
+    )
+    review_page.add_argument("packet", type=Path)
+    review_page.add_argument("--out", type=Path, required=True)
+
     blinded = commands.add_parser("audit-blind-review", help="audit packet-bound reviewer labels")
     blinded.add_argument("workspace", type=Path)
     blinded.add_argument("--plan", type=Path, required=True)
@@ -657,6 +663,10 @@ def main(argv: list[str] | None = None) -> int:
             public, private = load_workspace(args.workspace)
             panel = CandidatePanel.model_validate(read_json(args.panel))
             _emit(audit_study(public, private, panel))
+        elif args.command == "oracle-review-page":
+            from .review_page import write_review_page
+
+            write_review_page(args.packet, args.out)
         elif args.command in {
             "oracle-review-packet",
             "oracle-adjudication-packet",

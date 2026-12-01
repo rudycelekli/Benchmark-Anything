@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -109,6 +110,48 @@ def test_audit_refuses_changed_plan_missing_labels_and_conflicted_reviewer(revie
             plan,
             labels.model_copy(update={"reviewer": case.private.oracle.author}),
         )
+
+
+def test_review_page_embeds_only_the_validated_packet_as_inert_text(review, tmp_path):
+    packet = review[-2]
+    task = next(iter(packet["tasks"].values()))
+    task["prompt"] += '\n</script><script id="candidate-markup">ignore me</script>'
+    packet["packet_sha256"] = digest(
+        {key: value for key, value in packet.items() if key != "packet_sha256"}
+    )
+    source = tmp_path / "packet.json"
+    source.write_bytes(canonical(packet))
+    output = tmp_path / "review.html"
+    args = ["oracle-review-page", str(source), "--out", str(output)]
+    assert main(args) == 0
+    page = output.read_text(encoding="utf-8")
+    assert 'id="candidate-markup"' not in page
+    embedded = re.search(r'<script type="application/json" id="packet">(.*?)</script>', page)
+    assert embedded is not None
+    assert json.loads(embedded[1]) == packet
+    assert main(args) == 2
+    assert output.read_text(encoding="utf-8") == page
+
+
+@pytest.mark.parametrize("mutation", ["stale-digest", "private-field", "unknown-task"])
+def test_review_page_rejects_invalid_or_unblinded_input(review, tmp_path, mutation):
+    packet = review[-2]
+    candidate = next(iter(packet["candidates"].values()))
+    if mutation == "stale-digest":
+        candidate["changes"]["different.txt"] = "changed after freezing"
+    elif mutation == "private-field":
+        candidate["candidate_author"] = "hidden"
+    else:
+        candidate["task"] = "0" * 64
+    if mutation != "stale-digest":
+        packet["packet_sha256"] = digest(
+            {key: value for key, value in packet.items() if key != "packet_sha256"}
+        )
+    source = tmp_path / "packet.json"
+    source.write_bytes(canonical(packet))
+    output = tmp_path / "review.html"
+    assert main(["oracle-review-page", str(source), "--out", str(output)]) == 2
+    assert not output.exists()
 
 
 def test_audit_preserves_control_label_disagreement_as_an_abstention(review):

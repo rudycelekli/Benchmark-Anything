@@ -129,6 +129,8 @@ def demo(*, mode: str = "single") -> dict:
                     (public, private), challenger, plan, OracleComparisonCriteria()
                 )
         packet = make_review_packet(public, private, plan)
+        if mode == "packet":
+            return packet
         labels = {}
         for identifier, entry in packet["candidates"].items():
             label, rationale = fixture_labels[digest(entry["changes"])]
@@ -214,6 +216,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--panel", action="store_true", help="exercise two ballots and adjudication")
+    mode.add_argument("--packet", action="store_true", help="export an unlabeled practice packet")
     mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
     mode.add_argument("--gate", action="store_true", help="exercise a registered promotion gate")
     mode.add_argument(

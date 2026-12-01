@@ -26,16 +26,22 @@ with `python -c "import secrets; print(secrets.token_hex(32))"`. Store it only i
 benchmark-anything schema blind-review-plan
 benchmark-anything schema blind-review-labels
 benchmark-anything oracle-review-packet WORKSPACE --plan PLAN.json > PACKET.json
+benchmark-anything oracle-review-page PACKET.json --out REVIEW.html
 benchmark-anything audit-blind-review WORKSPACE --plan PLAN.json \
   --labels LABELS.json > AUDIT.json
 ```
 
-Give an authorized reviewer the packet. They see each task's prompt, inputs, environment, limits
-and allowed actions, plus the proposed file changes. They return the packet digest, their identity,
+Give an authorized reviewer the packet or the generated HTML page. The HTML runs offline in a
+browser and requires neither a Python installation nor access to the evaluator workspace. It shows
+the original files and exact proposed writes and deletions. Reviewers should keep the page open
+until they download their ballot because it keeps drafts in memory during the session.
+
+Reviewers see each task's prompt, inputs, environment, limits and allowed actions, plus proposed
+changes. They return the packet digest, their identity,
 and a `valid`, `invalid`, or `abstain` label and rationale for every opaque proposal ID. The
 packet omits oracle and reference metadata, private case IDs, reviewer identities, control
 designations and scorer outcomes. Task input and proposal content can still identify a source or
-contain private data. Review the packet before disclosure. For example, a reference used as a
+contain private data. Review the packet before disclosing either artifact. A reference used as a
 positive control is visible as an unlabeled proposal.
 
 The evaluator regenerates the packet and checks its digest and full candidate coverage. The
@@ -82,6 +88,16 @@ evaluator error while any candidate label remains unresolved. Authenticate the i
 document real-world independence and sample design in the study record.
 
 ## Reproduce a scoring gap
+
+From a source checkout with the package installed, try the reviewer handoff on a synthetic packet.
+Open `review.html` locally and download a practice ballot.
+
+```sh
+python scripts/demo_blind_review.py --packet > review-packet.json
+benchmark-anything oracle-review-page review-packet.json --out review.html
+```
+
+To see how the grader and the synthetic fixture labels disagree, run:
 
 ```sh
 python scripts/demo_blind_review.py

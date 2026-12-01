@@ -20,6 +20,7 @@
 - Import packet-bound external grader verdicts and compare them over a shared scored denominator.
 
 - Add packet-bound blinded evaluator reviews and a reproducible artifact scoring-gap example.
+- Generate an offline browser ballot directly from a blinded review packet.
 
 ## 0.5.0a3
 

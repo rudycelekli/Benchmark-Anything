@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>BenchmarkAnything blinded review</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; color: #18202e; background: #f3f5f9; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 900px; margin: auto; padding: 2rem 1rem 4rem; }
+h1 { line-height: 1.15; margin: .3rem 0 1rem; }
+h2 { margin: 0 0 .3rem; }
+article { padding: 1.5rem; background: white; border: 1px solid #d2d8e2; border-radius: 12px; margin-top: 1rem; }
+summary { cursor: pointer; }
+pre { font: .83rem/1.45 ui-monospace, monospace; background: #eef1f6; overflow: auto; padding: .8rem; max-height: 22rem; }
+label { display: block; margin: .8rem 0 .25rem; font-weight: 600; }
+input, textarea, select, button { font: inherit; }
+input, textarea, select { padding: .45rem .65rem; border: 1px solid #758197; border-radius: 5px; color: inherit; background: white; }
+textarea { width: 100%; min-height: 5rem; resize: vertical; }
+button { cursor: pointer; border: 1px solid #253a60; background: white; color: #253a60; padding: .45rem .8rem; border-radius: 5px; }
+button:disabled { opacity: .5; cursor: default; }
+#export { background: #253a60; color: white; }
+#prompt { white-space: pre-wrap; }
+#digest { overflow-wrap: anywhere; }
+nav { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+nav label { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Blinded submission review</h1>
+<p>Judge each proposed change against the task. Select <strong>Abstain</strong> if the evidence is insufficient and explain what you would need. Review independently, using only this page. Open a local copy and keep it open until you download your ballot.</p>
+<label for="reviewer">Assigned reviewer ID</label>
+<input id="reviewer" autocomplete="off" maxlength="32000">
+<p id="progress" role="status"></p>
+<button id="export" type="button" disabled>Download ballot</button>
+</header>
+<article>
+<nav aria-label="Candidate navigation">
+<button id="prev" type="button">Previous</button>
+<label for="candidate">Candidate</label>
+<select id="candidate"></select>
+<button id="next" type="button">Next</button>
+</nav>
+<h2>Task</h2>
+<p id="prompt"></p>
+<p id="rules"></p>
+<details><summary>Task limits</summary><pre id="limits"></pre></details>
+<details id="source"><summary>Initial files</summary><div id="inputs"></div></details>
+<h2>Proposed changes</h2>
+<div id="changes"></div>
+<label for="label">Decision</label>
+<select id="label"><option value="">Choose a label</option><option value="valid">Valid</option><option value="invalid">Invalid</option><option value="abstain">Abstain</option></select>
+<label for="rationale">Rationale</label>
+<textarea id="rationale" placeholder="Cite the specific task requirement or ambiguity." maxlength="32000"></textarea>
+</article>
+<p>Packet SHA-256 <code id="digest"></code></p>
+</main>
+<script type="application/json" id="packet">@@PACKET@@</script>
+<script>
+"use strict";
+const { candidates, tasks, packet_sha256 } = JSON.parse(document.getElementById("packet").textContent);
+const cards = Object.entries(candidates);
+const byId = id => document.getElementById(id);
+const drafts = cards.map(() => ({ label: "", rationale: "" }));
+let current = 0;
+function addText(parent, tag, value) {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  parent.append(element);
+}
+for (const [index, card] of cards.entries()) {
+  const option = new Option((index + 1) + " · " + card[0].slice(0, 10), index);
+  byId("candidate").add(option);
+}
+function updateProgress() {
+  const finished = drafts.filter(entry => entry.label && entry.rationale.trim()).length;
+  byId("progress").textContent = finished + " of " + cards.length + " candidates reviewed";
+  byId("export").disabled = finished !== cards.length || !byId("reviewer").value.trim();
+}
+function render() {
+  const [, card] = cards[current];
+  const task = tasks[card.task];
+  byId("candidate").value = current;
+  byId("prev").disabled = current === 0;
+  byId("next").disabled = current === cards.length - 1;
+  byId("prompt").textContent = task.prompt;
+  const allowed = task.permitted_actions.join(", ") || "none";
+  byId("rules").textContent = task.environment + " · Permitted file actions: " + allowed;
+  byId("limits").textContent = JSON.stringify(task.limits, null, 2);
+  byId("source").open = false;
+  byId("inputs").replaceChildren();
+  for (const [path, source] of Object.entries(task.inputs)) {
+    addText(byId("inputs"), "strong", path);
+    addText(byId("inputs"), "pre", source);
+  }
+  byId("changes").replaceChildren();
+  for (const [path, content] of Object.entries(card.changes)) {
+    const existed = Object.prototype.hasOwnProperty.call(task.inputs, path);
+    const action = content === null ? "Delete" : existed ? "Write" : "Add";
+    const details = document.createElement("details");
+    details.open = true;
+    addText(details, "summary", action + " " + path);
+    if (content !== null) {
+      addText(details, "pre", content || "(empty file)");
+      if (content !== "" && !content.endsWith("\n")) {
+        addText(details, "p", "No newline at the end of the proposed file.");
+      }
+    }
+    byId("changes").append(details);
+  }
+  if (!Object.keys(card.changes).length) addText(byId("changes"), "p", "No changes submitted.");
+  byId("label").value = drafts[current].label;
+  byId("rationale").value = drafts[current].rationale;
+}
+byId("candidate").addEventListener("change", () => {
+  current = Number(byId("candidate").value);
+  render();
+});
+byId("prev").addEventListener("click", () => { current -= 1; render(); });
+byId("next").addEventListener("click", () => { current += 1; render(); });
+byId("reviewer").addEventListener("input", updateProgress);
+function save() {
+  drafts[current] = { label: byId("label").value, rationale: byId("rationale").value };
+  updateProgress();
+}
+byId("label").addEventListener("change", save);
+byId("rationale").addEventListener("input", save);
+byId("export").addEventListener("click", () => {
+  if (byId("export").disabled) return;
+  const ballot = {
+    schema_version: "blind-review-labels/v1",
+    packet_sha256,
+    reviewer: byId("reviewer").value.trim(),
+    labels: Object.fromEntries(cards.map((card, index) => [
+      card[0], { label: drafts[index].label, rationale: drafts[index].rationale.trim() },
+    ])),
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(ballot, null, 2) + "\n"], {
+    type: "application/json",
+  }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "blind-review-ballot.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+byId("digest").textContent = packet_sha256;
+render();
+updateProgress();
+</script>
+</body>
+</html>

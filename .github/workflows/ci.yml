@@ -57,6 +57,13 @@ jobs:
           report = json.loads(output)
           assert report["passed"] and report["matched"] == report["checked"] == 6, report
           print(output)
+          packet = Path("evaluator-ci-fixture/review-packet.json")
+          packet.write_bytes(subprocess.check_output(
+              ["uv", "run", "--no-sync", "python", "scripts/demo_blind_review.py", "--packet"]
+          ))
+          page = packet.with_suffix(".html")
+          subprocess.run([*command, "oracle-review-page", str(packet), "--out", str(page)], check=True)
+          assert json.loads(packet.read_bytes())["packet_sha256"] in page.read_text(encoding="utf-8")
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as outputs:
               outputs.write(f"wheel={wheel.as_posix()}\n")
       - name: Freeze reviewed expected verdicts
