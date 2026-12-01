@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+from difflib import unified_diff
+from io import StringIO
+from itertools import islice
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,6 +16,10 @@ from .bundles import read_json
 from .contracts import Contract, Digest, Limits, Text, canonical, digest
 
 MAX_REVIEW_PAGE_PACKET_BYTES = 16_000_000
+MAX_DIFF_FILE_CHARS = 64_000
+MAX_DIFF_LINES = 180
+MAX_DIFF_COMPARISONS = 8_000_000
+MAX_DIFF_TOTAL_CHARS = 256_000
 
 
 class ReviewTask(Contract):
@@ -56,6 +63,49 @@ class AdjudicationPacket(Contract):
     candidates: Annotated[dict[Digest, AdjudicationCandidate], Field(max_length=10_000)]
 
 
+def _review_diffs(packet: ReviewPacket | AdjudicationPacket) -> dict:
+    """Return bounded, display-only diffs. Original text remains in the packet."""
+    previews: dict[str, dict] = {}
+    remaining_comparisons = MAX_DIFF_COMPARISONS
+    remaining_chars = MAX_DIFF_TOTAL_CHARS
+    for candidate_id, candidate in sorted(packet.candidates.items()):
+        inputs = packet.tasks[candidate.task].inputs
+        for path, after in sorted(candidate.changes.items()):
+            before = inputs.get(path)
+            if before is None or after is None or before == after:
+                continue
+            if max(len(before), len(after)) > MAX_DIFF_FILE_CHARS:
+                continue
+            scanned = len(before) + len(after)
+            if scanned > remaining_comparisons or remaining_chars <= 0:
+                continue
+            remaining_comparisons -= scanned
+            work = (before.count("\n") + 1) * (after.count("\n") + 1)
+            if work > remaining_comparisons or remaining_chars <= 0:
+                continue
+            remaining_comparisons -= work
+            lines = list(
+                islice(
+                    unified_diff(StringIO(before).readlines(), StringIO(after).readlines()),
+                    MAX_DIFF_LINES + 3,
+                )
+            )
+            body = [
+                line.removesuffix("\n").replace("\r", r"\r")
+                if line.endswith("\n")
+                else line + "\n\\ No newline at end of file"
+                for line in lines[2 : MAX_DIFF_LINES + 2]
+            ]
+            preview = "\n".join(body)
+            if len(preview) <= remaining_chars:
+                remaining_chars -= len(preview)
+                previews.setdefault(candidate_id, {})[path] = {
+                    "text": preview,
+                    "truncated": len(lines) > MAX_DIFF_LINES + 2,
+                }
+    return previews
+
+
 def write_review_page(packet_path: Path, destination: Path) -> None:
     if destination.suffix.lower() != ".html":
         raise ValueError("review page destination must end in .html")
@@ -82,7 +132,8 @@ def write_review_page(packet_path: Path, destination: Path) -> None:
     template = Path(__file__).with_name("review_page.html").read_text(encoding="utf-8")
     # A literal '<' inside the JSON could close the script data element.
     data = canonical(raw).decode("utf-8").replace("<", r"\u003c")
-    page = template.replace("@@PACKET@@", data, 1).encode("utf-8")
+    previews = canonical(_review_diffs(packet)).decode("utf-8").replace("<", r"\u003c")
+    page = template.replace("@@DIFFS@@", previews, 1).replace("@@PACKET@@", data, 1).encode("utf-8")
     descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(descriptor, "wb") as stream:

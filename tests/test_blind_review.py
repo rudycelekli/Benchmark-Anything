@@ -177,6 +177,49 @@ def test_review_page_embeds_only_the_validated_packet_as_inert_text(review, tmp_
     assert output.read_text(encoding="utf-8") == page
 
 
+def test_review_page_adds_bounded_diffs_and_preserves_complete_source(
+    review, tmp_path, monkeypatch
+):
+    from benchmark_anything import review_page
+
+    packet = review[-2]
+    candidate_id, candidate = next(iter(packet["candidates"].items()))
+    task = packet["tasks"][candidate["task"]]
+    task["inputs"] = {
+        "config.txt": "unchanged\nold\nfinal\n",
+        "wide.txt": "a" * 500,
+        "long.txt": "before\n" * 30,
+    }
+    candidate["changes"] = {
+        "config.txt": "unchanged\n</script>\nfinal",
+        "wide.txt": "b" * 500,
+        "long.txt": "after\n" * 30,
+        "new.txt": "new",
+    }
+    packet["packet_sha256"] = digest(
+        {key: value for key, value in packet.items() if key != "packet_sha256"}
+    )
+    monkeypatch.setattr(review_page, "MAX_DIFF_FILE_CHARS", 400)
+    monkeypatch.setattr(review_page, "MAX_DIFF_LINES", 20)
+    source = tmp_path / "packet.json"
+    source.write_bytes(canonical(packet))
+    output = tmp_path / "review.html"
+    assert main(["oracle-review-page", str(source), "--out", str(output)]) == 0
+    markup = output.read_text(encoding="utf-8")
+    embedded = re.search(r'<script type="application/json" id="packet">(.*?)</script>', markup)
+    diffs = re.search(r'<script type="application/json" id="line-diffs">(.*?)</script>', markup)
+    assert embedded is not None and json.loads(embedded[1]) == packet
+    assert diffs is not None
+    previews = json.loads(diffs[1])[candidate_id]
+    assert set(previews) == {"config.txt", "long.txt"}
+    assert {"-old", "-final", "+</script>", "+final"} <= set(
+        previews["config.txt"]["text"].splitlines()
+    )
+    assert "\\ No newline at end of file" in previews["config.txt"]["text"]
+    assert not previews["config.txt"]["truncated"]
+    assert previews["long.txt"]["truncated"]
+
+
 @pytest.mark.parametrize("mutation", ["stale-digest", "private-field", "unknown-task"])
 def test_review_page_rejects_invalid_or_unblinded_input(review, tmp_path, mutation):
     packet = review[-2]

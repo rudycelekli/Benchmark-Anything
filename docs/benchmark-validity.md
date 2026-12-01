@@ -33,7 +33,8 @@ benchmark-anything audit-blind-review WORKSPACE --plan PLAN.json \
 
 Give an authorized reviewer the packet or the generated HTML page. The HTML runs offline in a
 browser and requires neither a Python installation nor access to the evaluator workspace. It shows
-the original files and exact proposed writes and deletions. Reviewers should keep the page open
+a line diff for eligible edits, with the complete original and proposed text available. Large or
+expensive comparisons fall back to the full text. Reviewers should keep the page open
 until they download their ballot because it keeps drafts in memory during the session.
 
 Reviewers see each task's prompt, inputs, environment, limits and allowed actions, plus proposed

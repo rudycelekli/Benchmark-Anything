@@ -64,10 +64,12 @@ nav label { margin: 0; }
 <p id="projection-receipt" hidden>Adjudication projection SHA-256 <code id="projection-digest"></code></p>
 </main>
 <script type="application/json" id="packet">@@PACKET@@</script>
+<script type="application/json" id="line-diffs">@@DIFFS@@</script>
 <script>
 "use strict";
 const packet = JSON.parse(document.getElementById("packet").textContent);
 const { candidates, tasks, packet_sha256 } = packet;
+const previews = JSON.parse(document.getElementById("line-diffs").textContent);
 const adjudicating = packet.schema_version === "blind-adjudication-packet/v1";
 const cards = Object.entries(candidates);
 const byId = id => document.getElementById(id);
@@ -88,7 +90,7 @@ function updateProgress() {
   byId("export").disabled = finished !== cards.length || !byId("reviewer").value.trim();
 }
 function render() {
-  const [, card] = cards[current];
+  const [candidateId, card] = cards[current];
   const task = tasks[card.task];
   byId("candidate").value = current;
   byId("prev").disabled = current === 0;
@@ -110,12 +112,27 @@ function render() {
     const details = document.createElement("details");
     details.open = true;
     addText(details, "summary", action + " " + path);
-    if (content !== null) {
-      addText(details, "pre", content || "(empty file)");
-      if (content !== "" && !content.endsWith("\n")) {
-        addText(details, "p", "No newline at the end of the proposed file.");
-      }
+    const candidatePreviews = previews[candidateId];
+    const preview = candidatePreviews && Object.hasOwn(candidatePreviews, path)
+      ? candidatePreviews[path] : null;
+    if (preview) {
+      addText(details, "pre", preview.text);
+      if (preview.truncated) addText(details, "p", "Diff shortened. Open the full text to inspect the rest.");
+    } else if (action === "Write") {
+      addText(details, "p", task.inputs[path] === content
+        ? "This proposal writes the same content." : "Open the full text to compare this file.");
     }
+    const full = document.createElement("details");
+    full.open = action === "Add";
+    addText(full, "summary", content === null ? "Full original text" : "Full proposed text");
+    const raw = content === null && existed ? task.inputs[path] : content;
+    if (raw === null) {
+      addText(full, "p", "The file does not exist in the initial inputs.");
+    } else {
+      addText(full, "pre", raw || "(empty file)");
+      if (raw !== "" && !raw.endsWith("\n")) addText(full, "p", "No newline at the end of the file.");
+    }
+    details.append(full);
     byId("changes").append(details);
   }
   if (!Object.keys(card.changes).length) addText(byId("changes"), "p", "No changes submitted.");

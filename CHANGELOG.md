@@ -25,6 +25,7 @@
 
 - Add packet-bound blinded evaluator reviews and a reproducible artifact scoring-gap example.
 - Generate an offline browser ballot directly from a blinded review packet.
+- Show bounded line diffs in offline review and adjudication pages.
 - Resolve disputed or abstained reviews in the browser and export a ballot-bound resolution.
 
 ## 0.5.0a3
