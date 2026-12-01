@@ -151,6 +151,13 @@ def _gate(report: dict, registration: OracleComparisonRegistration) -> dict:
     }
 
 
+def paired_transition(baseline: str, challenger: str) -> str:
+    """Classify a paired change between graders against the same conclusive label."""
+    if challenger == baseline:
+        return "same_error" if challenger.startswith("false_") else "both_correct"
+    return "regression" if challenger.startswith("false_") else "fixed"
+
+
 def compare_oracles(
     baseline: tuple[PublicBundle, PrivateBundle],
     challenger: tuple[PublicBundle, PrivateBundle],
@@ -206,10 +213,7 @@ def compare_oracles(
                 comparison = "true_accept" if accepted else "false_reject"
             else:
                 comparison = "false_accept" if accepted else "true_reject"
-            if comparison == original_comparison:
-                transition = "same_error" if comparison.startswith("false_") else "both_correct"
-            else:
-                transition = "regression" if comparison.startswith("false_") else "fixed"
+            transition = paired_transition(original_comparison, comparison)
         baseline_counts[original_comparison] += 1
         challenger_counts[comparison] += 1
         transitions[transition] += 1

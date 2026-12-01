@@ -6,6 +6,7 @@
 - Export anonymous adjudication packets for disputed submissions without running the grader.
 - Compare two oracle configurations against the same adjudicated submissions to detect fixes and regressions.
 - Freeze oracle comparison criteria and emit a CI-ready acceptance decision with per-check evidence.
+- Import packet-bound external grader verdicts and compare them over a shared scored denominator.
 
 - Add packet-bound blinded evaluator reviews and a reproducible artifact scoring-gap example.
 

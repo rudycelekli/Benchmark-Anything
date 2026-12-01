@@ -122,6 +122,34 @@ rejects a previously accepted incomplete handoff but also rejects a valid altern
 Both graders make one error on the three submissions. The paired report reveals the tradeoff
 that the aggregate count hides.
 
+## Compare with an external grader
+
+Run the external grader separately on the same submissions in the frozen review packet.
+Use the artifact and runtime rules agreed for the study. Provide any private scorer material
+through the external grader's own authorized custody path. Match candidate IDs exactly and
+record the evaluator name, version and configuration digest. Use `error` for grader or
+infrastructure failures and `fail` for a completed rejection.
+
+```sh
+benchmark-anything schema external-oracle-verdicts
+benchmark-anything compare-external-oracle WORKSPACE --plan PLAN.json \
+  --labels FIRST.json SECOND.json --adjudication RESOLUTION.json \
+  --verdicts EXTERNAL_VERDICTS.json
+uv run --with jsonschema==4.23.0 python scripts/demo_blind_review.py --external
+```
+
+The import requires the exact packet digest and every candidate ID. Both graders' accuracy
+counts use only conclusive candidates scored by both. The report retains external errors,
+abstentions and individual transitions so a missing score cannot pass as a rejection.
+The operator attests how external verdicts were produced and retains the replay or logs.
+The import verifies correspondence to the packet. It cannot reproduce an external run.
+
+The example runs an independent JSON Schema rule on three synthetic artifacts. Its extra
+text requirement rejects the phrase-only submission that the native fixture accepts. It
+preserves the valid alternative and rejects the bad numeric range as before. This is an
+integration rehearsal on a curated panel. The example does not establish comparative accuracy
+on real workflows.
+
 ## Freeze promotion criteria before scoring
 
 Create a registration before collecting reviewer labels or inspecting a score. The command

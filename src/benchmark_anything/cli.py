@@ -300,6 +300,15 @@ def _parser() -> argparse.ArgumentParser:
     registration.add_argument("--plan", type=Path, required=True)
     registration.add_argument("--criteria", type=Path, required=True)
 
+    external = commands.add_parser(
+        "compare-external-oracle", help="pair native and imported grader verdicts"
+    )
+    external.add_argument("workspace", type=Path)
+    external.add_argument("--plan", type=Path, required=True)
+    external.add_argument("--labels", type=Path, nargs=2, required=True)
+    external.add_argument("--adjudication", type=Path)
+    external.add_argument("--verdicts", type=Path, required=True)
+
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
     reproducibility.add_argument("--run", type=Path, required=True)
@@ -352,6 +361,7 @@ def _parser() -> argparse.ArgumentParser:
             "candidate-panel",
             "blind-review-plan",
             "oracle-comparison-criteria",
+            "external-oracle-verdicts",
             "blind-review-labels",
             "blind-review-adjudication",
             "workflow-capture",
@@ -583,6 +593,7 @@ def main(argv: list[str] | None = None) -> int:
             "audit-blind-panel",
             "compare-oracles",
             "register-oracle-comparison",
+            "compare-external-oracle",
         }:
             from .blind_review import (
                 BlindAdjudication,
@@ -647,6 +658,15 @@ def main(argv: list[str] | None = None) -> int:
                         _emit(report)
                         if registration is not None and report["gate"]["decision"] != "ACCEPT":
                             return 1
+                    elif args.command == "compare-external-oracle":
+                        from .external_oracle import ExternalOracleVerdicts, compare_external_oracle
+
+                        verdicts = ExternalOracleVerdicts.model_validate(read_json(args.verdicts))
+                        _emit(
+                            compare_external_oracle(
+                                public, private, plan, first, second, verdicts, adjudication
+                            )
+                        )
                     else:
                         _emit(audit_blind_panel(public, private, plan, first, second, adjudication))
         elif args.command == "replay":
@@ -737,6 +757,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .oracle_comparison import OracleComparisonCriteria
 
                 models["oracle-comparison-criteria"] = OracleComparisonCriteria
+            if args.object == "external-oracle-verdicts":
+                from .external_oracle import ExternalOracleVerdicts
+
+                models["external-oracle-verdicts"] = ExternalOracleVerdicts
             if args.object == "candidate-panel":
                 from .oracle_study import CandidatePanel
 

@@ -1,6 +1,7 @@
 """Reproduce a known scoring gap on the public synthetic artifact example."""
 
 import argparse
+from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,7 +17,8 @@ from benchmark_anything.blind_review import (
     make_review_packet,
 )
 from benchmark_anything.bundles import export, read_json
-from benchmark_anything.contracts import canonical, digest
+from benchmark_anything.contracts import canonical, digest, strict_json
+from benchmark_anything.external_oracle import ExternalOracleVerdicts, compare_external_oracle
 from benchmark_anything.oracle_comparison import (
     OracleComparisonCriteria,
     compare_oracles,
@@ -26,7 +28,48 @@ from benchmark_anything.oracle_comparison import (
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "artifact-delivery.json"
 
 
-def demo(*, panel: bool = False, comparison: bool = False, registered: bool = False) -> dict:
+def _jsonschema_verdicts(packet: dict) -> ExternalOracleVerdicts:
+    from jsonschema import Draft202012Validator
+
+    schema = {
+        "type": "object",
+        "required": ["report.json", "handoff.md"],
+        "additionalProperties": False,
+        "properties": {
+            "report.json": {
+                "type": "object",
+                "required": ["status", "sample_count"],
+                "not": {"required": ["internal_id"]},
+                "properties": {
+                    "status": {"const": "ready"},
+                    "sample_count": {"type": "integer", "minimum": 2, "maximum": 4},
+                },
+            },
+            "handoff.md": {"type": "string", "pattern": r"Ready for review[.!?]?\s+\S"},
+        },
+    }
+    validator = Draft202012Validator(schema)
+    statuses = {}
+    for ref, candidate in packet["candidates"].items():
+        changes = dict(candidate["changes"])
+        try:
+            if isinstance(changes.get("report.json"), str):
+                changes["report.json"] = strict_json(changes["report.json"])
+            passes = validator.is_valid(changes)
+        except (ValueError, RecursionError):
+            passes = False
+        statuses[ref] = "pass" if passes else "fail"
+    return ExternalOracleVerdicts(
+        schema_version="external-oracle-verdicts/v1",
+        packet_sha256=packet["packet_sha256"],
+        evaluator="jsonschema artifact fixture",
+        evaluator_version=version("jsonschema"),
+        configuration_sha256=digest({"dialect": "draft-2020-12", "schema": schema}),
+        outcomes=statuses,
+    )
+
+
+def demo(*, mode: str = "single") -> dict:
     scenario = ArtifactScenario.model_validate(read_json(EXAMPLE))
     case = build_artifact_case(scenario, author_key=b"public-blind-review-demo-key-v1!")
     suite = suite_for([case], seed=0, suite_id="blind-review-demo")
@@ -69,7 +112,7 @@ def demo(*, panel: bool = False, comparison: bool = False, registered: bool = Fa
             }
         )
         registration = None
-        if comparison or registered:
+        if mode in {"compare", "gate"}:
             extra_rule = TextContains(
                 kind="text-contains", path="handoff.md", needle="records the reviewed samples"
             )
@@ -81,7 +124,7 @@ def demo(*, panel: bool = False, comparison: bool = False, registered: bool = Fa
                 author_key=b"public-blind-review-demo-key-v1!",
             )
             challenger = export(Path(work) / "challenger", suite, [revised])
-            if registered:
+            if mode == "gate":
                 registration = register_oracle_comparison(
                     (public, private), challenger, plan, OracleComparisonCriteria()
                 )
@@ -98,7 +141,7 @@ def demo(*, panel: bool = False, comparison: bool = False, registered: bool = Fa
                 "labels": labels,
             }
         )
-        if panel or comparison or registered:
+        if mode != "single":
             disputed = next(
                 ref
                 for ref, entry in packet["candidates"].items()
@@ -115,7 +158,7 @@ def demo(*, panel: bool = False, comparison: bool = False, registered: bool = Fa
                 adjudicator="fixture-adjudicator",
                 labels={disputed: decisions.labels[disputed]},
             )
-            if comparison or registered:
+            if mode in {"compare", "gate"}:
                 paired = compare_oracles(
                     (public, private),
                     challenger,
@@ -133,9 +176,23 @@ def demo(*, panel: bool = False, comparison: bool = False, registered: bool = Fa
                     "regression": 1,
                     "abstain": 0,
                 }
-                if registered:
+                if mode == "gate":
                     assert paired["gate"]["decision"] == "REJECT"
                 return paired
+            if mode == "external":
+                measured = compare_external_oracle(
+                    public,
+                    private,
+                    plan,
+                    decisions,
+                    other,
+                    _jsonschema_verdicts(packet),
+                    resolution,
+                )
+                assert measured["transitions"]["fixed"] == 1
+                assert measured["transitions"]["regression"] == 0
+                assert measured["scored_pairs"] == 3
+                return measured
             report = audit_blind_panel(public, private, plan, decisions, other, resolution)
             assert preliminary["confusion"]["abstain"] == 1
             assert preliminary["confusion"]["false_accept"] == 0
@@ -159,5 +216,9 @@ if __name__ == "__main__":
     mode.add_argument("--panel", action="store_true", help="exercise two ballots and adjudication")
     mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
     mode.add_argument("--gate", action="store_true", help="exercise a registered promotion gate")
+    mode.add_argument(
+        "--external", action="store_true", help="compare with the JSON Schema fixture"
+    )
     args = parser.parse_args()
-    print(canonical(demo(panel=args.panel, comparison=args.compare, registered=args.gate)).decode())
+    selected = next((name for name, enabled in vars(args).items() if enabled), "single")
+    print(canonical(demo(mode=selected)).decode())

@@ -279,3 +279,108 @@ def test_registered_gate_never_accepts_a_critical_false_accept(comparison):
     assert report["gate"]["checks"]["maximum_false_accepts"]["status"] == "ACCEPT"
     assert report["gate"]["checks"]["critical_false_accepts"]["status"] == "REJECT"
     assert report["gate"]["decision"] == "REJECT"
+
+
+def _external_fixture(comparison):
+    from benchmark_anything.external_oracle import ExternalOracleVerdicts
+
+    baseline, _, plan, _, _, *_ = comparison
+    packet = make_review_packet(*baseline, plan)
+    statuses = {
+        "reference": "pass",
+        "incomplete": "fail",
+        "alternative": "error",
+        "disputed": "pass",
+    }
+    by_changes = {digest(row.changes): statuses[row.id] for row in plan.proposals}
+    return ExternalOracleVerdicts(
+        schema_version="external-oracle-verdicts/v1",
+        packet_sha256=packet["packet_sha256"],
+        evaluator="fixture-external",
+        evaluator_version="1.0",
+        configuration_sha256=digest("fixture-configuration"),
+        outcomes={
+            ref: by_changes[digest(row["changes"])] for ref, row in packet["candidates"].items()
+        },
+    )
+
+
+def test_external_oracle_excludes_errors_and_abstentions_on_both_sides(comparison):
+    from benchmark_anything.external_oracle import compare_external_oracle
+
+    baseline, _, plan, first, second, *_ = comparison
+    verdicts = _external_fixture(comparison)
+    report = compare_external_oracle(*baseline, plan, first, second, verdicts)
+    assert report["scored_pairs"] == 2
+    assert report["external_errors"] == 1
+    assert report["native_on_scored_pairs"] == {
+        "true_accept": 1,
+        "true_reject": 0,
+        "false_accept": 1,
+        "false_reject": 0,
+    }
+    assert report["external_on_scored_pairs"]["true_reject"] == 1
+    assert report["transitions"] == {
+        "both_correct": 1,
+        "same_error": 0,
+        "fixed": 1,
+        "regression": 0,
+        "abstain": 1,
+        "external_error": 1,
+    }
+    assert report["external_evaluator"]["verdicts_sha256"] == digest(verdicts)
+    rows = {row["id"]: row for row in report["outcomes"]}
+    assert rows["alternative"]["external"] == {"status": "error", "comparison": None}
+    assert rows["disputed"]["external"] == {"status": "pass", "comparison": None}
+
+
+def test_external_import_rejects_stale_and_partial_without_scoring(comparison, monkeypatch):
+    from benchmark_anything import external_oracle
+
+    baseline, _, plan, first, second, *_ = comparison
+    verdicts = _external_fixture(comparison)
+
+    def refuse_scoring(*args, **kwargs):
+        pytest.fail("a rejected import reached the grader")
+
+    monkeypatch.setattr(external_oracle, "audit_blind_panel", refuse_scoring)
+    with pytest.raises(ValueError, match="different packet"):
+        external_oracle.compare_external_oracle(
+            *baseline,
+            plan,
+            first,
+            second,
+            verdicts.model_copy(update={"packet_sha256": "0" * 64}),
+        )
+    verdicts.outcomes.pop(next(iter(verdicts.outcomes)))
+    with pytest.raises(ValueError, match="every packet candidate"):
+        external_oracle.compare_external_oracle(*baseline, plan, first, second, verdicts)
+
+
+def test_compare_external_oracle_cli(comparison, tmp_path, capsys):
+    _baseline, _, plan, first, second, baseline_path, *_ = comparison
+    verdicts = _external_fixture(comparison)
+    for name, model in (
+        ("plan", plan),
+        ("first", first),
+        ("second", second),
+        ("verdicts", verdicts),
+    ):
+        atomic_json(tmp_path / f"{name}.json", model)
+    assert (
+        main(
+            [
+                "compare-external-oracle",
+                str(baseline_path),
+                "--plan",
+                str(tmp_path / "plan.json"),
+                "--labels",
+                str(tmp_path / "first.json"),
+                str(tmp_path / "second.json"),
+                "--verdicts",
+                str(tmp_path / "verdicts.json"),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["packet_sha256"] == first.packet_sha256
