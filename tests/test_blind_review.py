@@ -112,6 +112,50 @@ def test_audit_refuses_changed_plan_missing_labels_and_conflicted_reviewer(revie
         )
 
 
+def test_sampling_preflight_binds_packet_checks_overlap_and_never_runs_grader(
+    review, tmp_path, capsys, monkeypatch
+):
+    from benchmark_anything import blind_review, oracle_study
+
+    workspace, public, private, _, plan, _, _ = review
+
+    def unexpected_grading(*args, **kwargs):
+        pytest.fail("preflight must not grade a candidate")
+
+    monkeypatch.setattr(oracle_study, "judge", unexpected_grading)
+    monkeypatch.setattr(blind_review, "audit_study", unexpected_grading)
+    plan_path = tmp_path / "plan.json"
+    args = ["oracle-sampling-preflight", str(workspace), "--plan", str(plan_path)]
+    plan.sampling = "independent-candidates"
+    for kinds, exit_code, reason in [
+        (["positive-control", "negative-control"], 1, "empty-candidate-sample"),
+        (["candidate", "negative-control"], 0, None),
+        (["candidate", "candidate"], 1, "repeated-task-groups"),
+    ]:
+        for proposal, kind in zip(plan.proposals, kinds, strict=True):
+            proposal.kind = kind
+        plan_path.write_bytes(canonical(plan))
+        assert main(args) == exit_code
+        output = capsys.readouterr().out
+        preflight = json.loads(output)
+        assert (
+            preflight["packet_sha256"] == make_review_packet(public, private, plan)["packet_sha256"]
+        )
+        assert preflight["candidate_rows"] == kinds.count("candidate")
+        assert preflight["row_level_intervals_possible"] == (reason is None)
+        if reason:
+            assert reason in preflight["group_screen_reasons"]
+        for hidden in (plan.blinding_key, "private-author", "reference-author-secret", '"changes"'):
+            assert hidden not in output
+
+    plan.sampling = "curated"
+    plan_path.write_bytes(canonical(plan))
+    assert main(args) == 0
+    preflight = json.loads(capsys.readouterr().out)
+    assert not preflight["row_level_intervals_possible"]
+    assert not preflight["group_screen_passed"]
+
+
 def test_review_page_embeds_only_the_validated_packet_as_inert_text(review, tmp_path):
     packet = review[-2]
     task = next(iter(packet["tasks"].values()))

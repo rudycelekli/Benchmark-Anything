@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+from collections import Counter
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -26,6 +27,7 @@ from .oracle_study import (
     LabeledCandidate,
     Sampling,
     audit_study,
+    check_sampling_groups,
 )
 
 
@@ -111,6 +113,31 @@ def _packet(public: PublicBundle, private: PrivateBundle, plan: BlindReviewPlan)
 def make_review_packet(public: PublicBundle, private: PrivateBundle, plan: BlindReviewPlan) -> dict:
     packet, _, _ = _packet(public, private, plan)
     return {"packet_sha256": digest(packet), **packet}
+
+
+def check_blind_sampling(
+    public: PublicBundle, private: PrivateBundle, plan: BlindReviewPlan
+) -> dict:
+    """Check planned candidate groups against the exact review packet without grading."""
+    packet, cases, proposals = _packet(public, private, plan)
+    sampled_tasks = [item.task_id for item in proposals.values() if item.kind == "candidate"]
+    groups, reasons = check_sampling_groups(sampled_tasks, cases)
+    return {
+        "schema_version": "blind-sampling-preflight/v1",
+        "packet_sha256": digest(packet),
+        "suite_sha256": plan.suite_digest,
+        "declared_sampling": plan.sampling,
+        "candidate_rows": len(sampled_tasks),
+        "proposals_by_kind": dict(sorted(Counter(row.kind for row in proposals.values()).items())),
+        "group_coverage": groups,
+        "group_screen_passed": not reasons,
+        "group_screen_reasons": reasons,
+        "row_level_intervals_possible": plan.sampling == "independent-candidates" and not reasons,
+        "limitations": [
+            "Preflight uses frozen group metadata without labels or grader results.",
+            "Passing the group screen does not establish representative independent sampling.",
+        ],
+    }
 
 
 def _validate_labels(

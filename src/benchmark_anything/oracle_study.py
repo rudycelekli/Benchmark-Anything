@@ -168,15 +168,15 @@ def _control_summary(counts: Counter, expected: str) -> dict:
     }
 
 
-def _sampling_diagnostics(
-    panel: CandidatePanel, cases: dict[str, BenchmarkCase], *, withhold_on_any_abstention: bool
-) -> dict:
-    sampled = [item for item in panel.candidates if item.kind == "candidate"]
+def check_sampling_groups(
+    sampled_tasks: list[str], cases: dict[str, BenchmarkCase]
+) -> tuple[dict, list[str]]:
+    """Describe known overlap using the case metadata bound to the frozen workspace."""
     group_sizes = {
-        "task": Counter(item.task_id for item in sampled),
-        "source": Counter(cases[item.task_id].private.source_group for item in sampled),
-        "template": Counter(cases[item.task_id].private.template_group for item in sampled),
-        "rule": Counter(cases[item.task_id].private.rule_group for item in sampled),
+        "task": Counter(sampled_tasks),
+        "source": Counter(cases[task_id].private.source_group for task_id in sampled_tasks),
+        "template": Counter(cases[task_id].private.template_group for task_id in sampled_tasks),
+        "rule": Counter(cases[task_id].private.rule_group for task_id in sampled_tasks),
     }
     groups = {
         name: {
@@ -186,17 +186,23 @@ def _sampling_diagnostics(
         }
         for name, counts in group_sizes.items()
     }
+    reasons = [] if sampled_tasks else ["empty-candidate-sample"]
+    reasons.extend(
+        f"repeated-{name}-groups" for name, counts in groups.items() if counts["repeated"]
+    )
+    return groups, reasons
+
+
+def _sampling_diagnostics(
+    panel: CandidatePanel, cases: dict[str, BenchmarkCase], *, withhold_on_any_abstention: bool
+) -> dict:
+    sampled = [item for item in panel.candidates if item.kind == "candidate"]
+    groups, reasons = check_sampling_groups([item.task_id for item in sampled], cases)
     unresolved = sum(item.label == "abstain" for item in sampled)
-    reasons = []
-    if not sampled:
-        reasons.append("empty-candidate-sample")
     if unresolved:
         reasons.append("unresolved-sampled-labels")
     elif withhold_on_any_abstention and any(item.label == "abstain" for item in panel.candidates):
         reasons.append("unresolved-panel-labels")
-    reasons.extend(
-        f"repeated-{name}-groups" for name, counts in groups.items() if counts["repeated"]
-    )
     sampling = "curated" if reasons else panel.sampling
     return {
         "declared_sampling": panel.sampling,

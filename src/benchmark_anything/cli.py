@@ -285,6 +285,12 @@ def _parser() -> argparse.ArgumentParser:
     packet.add_argument("workspace", type=Path)
     packet.add_argument("--plan", type=Path, required=True)
 
+    sampling = commands.add_parser(
+        "oracle-sampling-preflight", help="check group overlap before an oracle study is scored"
+    )
+    sampling.add_argument("workspace", type=Path)
+    sampling.add_argument("--plan", type=Path, required=True)
+
     review_page = commands.add_parser(
         "oracle-review-page", help="render a blinded review or adjudication packet for offline use"
     )
@@ -676,6 +682,7 @@ def main(argv: list[str] | None = None) -> int:
             write_review_page(args.packet, args.out)
         elif args.command in {
             "oracle-review-packet",
+            "oracle-sampling-preflight",
             "oracle-adjudication-packet",
             "audit-blind-review",
             "audit-blind-panel",
@@ -689,6 +696,7 @@ def main(argv: list[str] | None = None) -> int:
                 BlindReviewPlan,
                 audit_blind_panel,
                 audit_blind_review,
+                check_blind_sampling,
                 make_adjudication_packet,
                 make_review_packet,
             )
@@ -697,6 +705,14 @@ def main(argv: list[str] | None = None) -> int:
             plan = BlindReviewPlan.model_validate(read_json(args.plan))
             if args.command == "oracle-review-packet":
                 _emit(make_review_packet(public, private, plan))
+            elif args.command == "oracle-sampling-preflight":
+                preflight = check_blind_sampling(public, private, plan)
+                _emit(preflight)
+                if (
+                    preflight["declared_sampling"] == "independent-candidates"
+                    and not preflight["group_screen_passed"]
+                ):
+                    return 1
             elif args.command == "register-oracle-comparison":
                 from .oracle_comparison import OracleComparisonCriteria, register_oracle_comparison
 

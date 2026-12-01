@@ -93,6 +93,19 @@ document real-world independence and sample design in the study record.
 
 ### Check the sampling frame
 
+Before sending a review packet, run the preflight from the operator workspace. It inspects
+the exact packet and reports aggregate group counts without running the grader or reading
+any ballots.
+
+```sh
+benchmark-anything oracle-sampling-preflight WORKSPACE --plan PLAN.json > SAMPLING.json
+```
+
+Exit `0` covers a curated plan or an independent-candidate plan that passes the group screen.
+Exit `1` flags an independent-candidate declaration with known overlap or an empty candidate
+sample. Exit `2` covers invalid inputs. Match the report's packet digest to the packet sent for
+review, and retain it with the study record.
+
 The audit lists how many sampled candidates share a task, source, template or rule group.
 The row-level Wilson intervals and the one-sided exact false-acceptance bound require a
 nonempty sample declared as independent, conclusive sample labels and no repeated groups
