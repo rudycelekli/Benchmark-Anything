@@ -1,5 +1,10 @@
 # BenchmarkAnything results
 
+![Local model tasks passed and saved verdicts reproduced](results-overview.png)
+
+The overview figure is generated from the versioned evidence below. Rebuild it with
+`uv run --no-project --with matplotlib==3.10.8 python scripts/render_results_overview.py`.
+
 ## Offline baseline
 
 The seed-42 synthetic pilot has 100 tasks, with 20 tasks in each of five families.

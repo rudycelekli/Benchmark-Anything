@@ -2,6 +2,8 @@
 
 ## Unreleased (0.5.0a4)
 
+- Ship editable authoring starters for file workflows, artifact checks, and labeled datasets.
+
 - Probe JSON whitespace invariance without changing token spellings or rerunning an agent.
 
 - Add dual blinded ballots, immutable adjudication bindings and pre-adjudication agreement metrics.

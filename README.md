@@ -11,7 +11,7 @@ Install the [PyPI alpha](https://pypi.org/project/benchmark-anything/0.5.0a3/) w
 the wheel, checksums, and demo video.
 
 ```sh
-python -m pip install https://github.com/rudycelekli/Benchmark-Anything/releases/download/v0.5.0a3/benchmark_anything-0.5.0a1-py3-none-any.whl
+python -m pip install benchmark-anything==0.5.0a3
 benchmark-anything demo
 benchmark-anything baseline
 ```
@@ -48,6 +48,8 @@ The included agent is specific to the five pilot templates. See the [protocol an
 
 ## Benchmark results
 
+[![Local models passed 6/11 and 5/11 synthetic tasks. All 200 evaluator-control verdicts and 22 local-model verdicts replayed.](docs/results-overview.png)](docs/results.md)
+
 The first [public results](docs/results.md) include a 100-task offline sanity baseline and
 two local models evaluated on the same 11 public synthetic tasks. The results include
 task-level failures and replay receipts.
@@ -60,6 +62,23 @@ benchmark-anything baseline --out runs/my-baseline
 ```
 
 The second command saves the workspace, per-attempt evidence, and replay reports in a new directory.
+
+## Create your first benchmark
+
+The unreleased source build includes an editable starter catalog. List the available starters,
+create one, then compile and audit it. Start with synthetic data and update the provenance
+before adapting it to your own inputs.
+
+```sh
+python -m pip install .
+benchmark-anything starter
+benchmark-anything starter artifact --out demo/first-benchmark
+benchmark-anything artifact-workflow demo/first-benchmark/scenario.json --out demo/first-benchmark/workspace
+benchmark-anything audit demo/first-benchmark/workspace
+```
+
+The catalog also includes an exact file workflow and a labeled dataset. Each starter returns
+the compile and audit commands as JSON argument lists for scripts and agents.
 
 ## Author a task from a workflow or Git
 

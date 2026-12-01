@@ -3,7 +3,11 @@ name: benchmark-anything
 description: Author, audit, run, compare and export bounded benchmark tasks using BenchmarkAnything.
 ---
 
-Use `benchmark-anything --help` to inspect available operations. Run `generate` for synthetic
+Use `benchmark-anything --help` to inspect available operations. In versions that expose
+`starter`, it lists the bundled authoring examples. Use
+`benchmark-anything starter artifact --out PATH` to create an editable example. Execute
+the JSON `compile` and `audit` lists as argument vectors. Review input rights before
+replacing the original synthetic data. Run `generate` for synthetic
 development fixtures or `author` with an authorized repository or workflow capture. Use `schema`
 to inspect the versioned contracts. Run `validate` and `audit` before evaluating with `run`.
 

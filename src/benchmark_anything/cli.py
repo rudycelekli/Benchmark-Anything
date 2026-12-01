@@ -142,6 +142,12 @@ def _parser() -> argparse.ArgumentParser:
     baseline = commands.add_parser("baseline", help="run and replay the offline synthetic pilot")
     baseline.add_argument("--out", type=Path, help="save evidence in a new directory")
 
+    from .starter import CATALOG
+
+    starter = commands.add_parser("starter", help="list or create editable benchmark starters")
+    starter.add_argument("kind", nargs="?", choices=CATALOG)
+    starter.add_argument("--out", type=Path)
+
     generation = commands.add_parser("generate", help="generate synthetic development fixtures")
     generation.add_argument("--out", type=Path, required=True)
     generation.add_argument("--seed", type=int, default=0)
@@ -477,6 +483,15 @@ def main(argv: list[str] | None = None) -> int:
             report = run_baseline(args.out)
             _emit(report)
             return 0 if report["verified"] else 1
+        elif args.command == "starter":
+            from .starter import CATALOG, write_starter
+
+            if args.kind is None and args.out is None:
+                _emit({"schema_version": "benchmark-starter-catalog/v1", "starters": CATALOG})
+            elif args.kind is None or args.out is None:
+                raise ValueError("starter generation requires a kind and --out")
+            else:
+                _emit(write_starter(args.kind, args.out))
         elif args.command == "generate":
             suite, cases = generate(seed=args.seed, per_family=args.per_family)
             export(args.out, suite, cases)
