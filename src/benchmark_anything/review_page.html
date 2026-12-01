@@ -31,11 +31,15 @@ nav label { margin: 0; }
 <main>
 <header>
 <h1 id="page-title">Blinded submission review</h1>
-<p id="instructions">Judge each proposed change against the task. Select <strong>Abstain</strong> if the evidence is insufficient and explain what you would need. Review independently, using only this page. Keep it open until you download your ballot.</p>
+<p id="instructions">Judge each proposed change against the task. Select <strong>Abstain</strong> if the evidence is insufficient and explain what you would need. Review independently, using only this page.</p>
 <label for="reviewer" id="reviewer-label">Assigned reviewer ID</label>
 <input id="reviewer" autocomplete="off" maxlength="32000">
 <p id="progress" role="status"></p>
 <button id="export" type="button" disabled>Download ballot</button>
+<button id="save-draft" type="button">Save draft</button>
+<button id="open-draft" type="button">Open draft</button>
+<input id="draft-file" type="file" accept=".json,application/json" hidden>
+<p id="draft-status" role="status"></p>
 </header>
 <article>
 <nav aria-label="Candidate navigation">
@@ -73,8 +77,14 @@ const previews = JSON.parse(document.getElementById("line-diffs").textContent);
 const adjudicating = packet.schema_version === "blind-adjudication-packet/v1";
 const cards = Object.entries(candidates);
 const byId = id => document.getElementById(id);
-const drafts = cards.map(() => ({ label: "", rationale: "" }));
+const draftSchema = "blind-review-draft/v1";
+const maxDraftBytes = 16_000_000;
+const choices = new Set(["", "valid", "invalid", "abstain"]);
+const candidateIndexes = new Map(cards.map(([id], index) => [id, index]));
+const projection = packet.projection_sha256 ?? null;
+let drafts = cards.map(() => ({ label: "", rationale: "" }));
 let current = 0;
+let unsaved = false;
 function addText(parent, tag, value) {
   const element = document.createElement(tag);
   element.textContent = value;
@@ -153,13 +163,100 @@ byId("candidate").addEventListener("change", () => {
 });
 byId("prev").addEventListener("click", () => { current -= 1; render(); });
 byId("next").addEventListener("click", () => { current += 1; render(); });
-byId("reviewer").addEventListener("input", updateProgress);
+byId("reviewer").addEventListener("input", () => { unsaved = true; updateProgress(); });
 function save() {
   drafts[current] = { label: byId("label").value, rationale: byId("rationale").value };
+  unsaved = true;
   updateProgress();
 }
 byId("label").addEventListener("change", save);
 byId("rationale").addEventListener("input", save);
+
+function jsonBlob(value) {
+  return new Blob([JSON.stringify(value, null, 2) + "\n"], { type: "application/json" });
+}
+function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+byId("save-draft").addEventListener("click", () => {
+  const entries = Object.fromEntries(cards.flatMap(([id], index) => {
+    const entry = drafts[index];
+    return entry.label || entry.rationale ? [[id, entry]] : [];
+  }));
+  const blob = jsonBlob({
+    schema_version: draftSchema,
+    packet_sha256,
+    projection_sha256: projection,
+    assigned_id: byId("reviewer").value,
+    current_candidate: cards[current][0],
+    entries,
+  });
+  if (blob.size > maxDraftBytes) {
+    byId("draft-status").textContent = "The draft exceeds the 16 MB limit.";
+    return;
+  }
+  download(blob, "benchmark-review-draft.json");
+  byId("draft-status").textContent = "Draft download started. Keep this file with your private review materials.";
+  unsaved = false;
+});
+byId("open-draft").addEventListener("click", () => byId("draft-file").click());
+byId("draft-file").addEventListener("change", async () => {
+  const input = byId("draft-file");
+  const [file] = input.files;
+  if (!file) return;
+  input.value = "";
+  byId("open-draft").disabled = true;
+  try {
+    if (file.size > maxDraftBytes) throw new Error("The draft exceeds the 16 MB limit.");
+    let draft;
+    try {
+      draft = JSON.parse(await file.text());
+    } catch {
+      throw new Error("Open a draft JSON file saved from the review page.");
+    }
+    if (draft?.schema_version !== draftSchema) {
+      throw new Error("Open a draft JSON file saved from the review page.");
+    }
+    if (draft.packet_sha256 !== packet_sha256 || draft.projection_sha256 !== projection) {
+      throw new Error("This draft belongs to another review packet.");
+    }
+    if (
+      typeof draft.assigned_id !== "string" || draft.assigned_id.length > 32000 ||
+      !candidateIndexes.has(draft.current_candidate) || !draft.entries ||
+      typeof draft.entries !== "object" || Array.isArray(draft.entries)
+    ) {
+      throw new Error("This draft has invalid review fields.");
+    }
+    const restored = cards.map(() => ({ label: "", rationale: "" }));
+    for (const [id, entry] of Object.entries(draft.entries)) {
+      if (
+        !candidateIndexes.has(id) || !choices.has(entry?.label) ||
+        typeof entry.rationale !== "string" || entry.rationale.length > 32000
+      ) {
+        throw new Error("This draft contains an invalid candidate entry.");
+      }
+      restored[candidateIndexes.get(id)] = { label: entry.label, rationale: entry.rationale };
+    }
+    if (unsaved && !window.confirm("Replace the unsaved entries on this page with the draft?")) return;
+    drafts = restored;
+    current = candidateIndexes.get(draft.current_candidate);
+    byId("reviewer").value = draft.assigned_id;
+    render();
+    updateProgress();
+    byId("draft-status").textContent = "Draft restored.";
+    unsaved = false;
+  } catch (error) {
+    byId("draft-status").textContent = error.message;
+  } finally {
+    byId("open-draft").disabled = false;
+  }
+});
+
 byId("export").addEventListener("click", () => {
   if (byId("export").disabled) return;
   const participant = byId("reviewer").value.trim();
@@ -175,20 +272,13 @@ byId("export").addEventListener("click", () => {
         labels,
       }
     : { schema_version: "blind-review-labels/v1", packet_sha256, reviewer: participant, labels };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(ballot, null, 2) + "\n"], {
-    type: "application/json",
-  }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = adjudicating ? "blind-review-adjudication.json" : "blind-review-ballot.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  download(jsonBlob(ballot), adjudicating ? "blind-review-adjudication.json" : "blind-review-ballot.json");
 });
 byId("digest").textContent = packet_sha256;
 if (adjudicating) {
   document.title = "BenchmarkAnything blinded adjudication";
   byId("page-title").textContent = "Blinded review adjudication";
-  byId("instructions").textContent = "Read the task, proposed changes and anonymous original reviews for each unresolved case. Choose Valid, Invalid or Abstain and record why. Keep this page open until you download your resolution.";
+  byId("instructions").textContent = "Read the task, proposed changes and anonymous original reviews for each unresolved case. Choose Valid, Invalid or Abstain and record why.";
   byId("reviewer-label").textContent = "Assigned adjudicator ID";
   byId("export").textContent = "Download resolution";
   byId("prior-review").hidden = false;

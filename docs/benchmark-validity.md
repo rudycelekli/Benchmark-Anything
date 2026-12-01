@@ -34,8 +34,13 @@ benchmark-anything audit-blind-review WORKSPACE --plan PLAN.json \
 Give an authorized reviewer the packet or the generated HTML page. The HTML runs offline in a
 browser and requires neither a Python installation nor access to the evaluator workspace. It shows
 a line diff for eligible edits, with the complete original and proposed text available. Large or
-expensive comparisons fall back to the full text. Reviewers should keep the page open
-until they download their ballot because it keeps drafts in memory during the session.
+expensive comparisons fall back to the full text.
+
+Use **Save draft** before closing the page during a review. Store the file with your private
+review materials. When resuming, open the same page and choose **Open draft**. The page checks the
+packet and adjudication projection before restoring entries. Send the completed ballot or
+resolution from **Download ballot** or **Download resolution**. Drafts contain unfinished work
+and use a separate format from the final review records.
 
 Reviewers see each task's prompt, inputs, environment, limits and allowed actions, plus proposed
 changes. They return the packet digest, their identity,
