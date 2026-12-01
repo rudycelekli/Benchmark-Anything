@@ -117,8 +117,9 @@ benchmark-anything replay demo/suite --run runs/baseline.json --evidence runs/ba
 benchmark-anything audit-diversity demo/suite --max-pairs 20000
 ```
 
-The [operator guide](docs/protocol.md) covers assembling a frozen suite, attaching independent
-reviews, auditing candidate labels and estimating pass@k across replicate runs.
+The [operator guide](docs/protocol.md) covers frozen suites, independent review, and repeated-run metrics.
+The [benchmark validity guide](docs/benchmark-validity.md) explains how to blind reviewers to the
+evaluator and measure which valid submissions it rejects or incomplete submissions it accepts.
 
 ## Convert a dataset or recorded workflow
 

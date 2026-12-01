@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.5.0a4)
+
+- Add packet-bound blinded evaluator reviews and a reproducible artifact scoring-gap example.
+
 ## 0.5.0a3
 
 - Add a no-credentials `baseline` command with optional evidence retention and replay.
