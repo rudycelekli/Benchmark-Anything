@@ -2,16 +2,16 @@
 
 BenchmarkAnything turns an authorized change into a versioned evaluation task. Agents receive instructions and an initial file tree. An evaluator applies the proposed changes and checks the entire final state, including files the agent was supposed to preserve. Witnesses and oracles stay with the evaluator.
 
-**Public alpha · v0.5.0a3.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. See the [quality roadmap](docs/quality-roadmap.md) for engineering, research, and adoption milestones.
+**Public alpha · v0.5.0a4.** The package includes development fixtures across repository maintenance, structured data and file workflows. The [acceptance ledger](docs/acceptance.md) tracks the independent evidence required to qualify a scientific benchmark. See the [quality roadmap](docs/quality-roadmap.md) for engineering, research, and adoption milestones.
 
 ## Try the offline demo
 
-Install the [PyPI alpha](https://pypi.org/project/benchmark-anything/0.5.0a3/) with Python
-3.11 or newer. The [GitHub release](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a3) also has
-the wheel, checksums, and demo video.
+Install the [PyPI alpha](https://pypi.org/project/benchmark-anything/0.5.0a4/) with Python
+3.11 or newer. The [GitHub release](https://github.com/rudycelekli/Benchmark-Anything/releases/tag/v0.5.0a4) also has
+the wheel, source archive, and checksums.
 
 ```sh
-python -m pip install benchmark-anything==0.5.0a3
+python -m pip install benchmark-anything==0.5.0a4
 benchmark-anything demo
 benchmark-anything baseline
 ```
@@ -65,8 +65,8 @@ The second command saves the workspace, per-attempt evidence, and replay reports
 
 ## Keep grading stable in CI
 
-The source candidate includes [offline evaluator regression checks](docs/protocol.md#run-evaluator-regression-checks-in-ci).
-Run `benchmark-anything ci-demo` in the source candidate for a six-check rehearsal.
+The alpha includes [offline evaluator regression checks](docs/protocol.md#run-evaluator-regression-checks-in-ci).
+Run `benchmark-anything ci-demo` for a six-check rehearsal.
 Freeze known-good and known-bad submissions and use the reusable GitHub Action to fail a pull
 request if an expected verdict changes.
 
@@ -75,7 +75,7 @@ submissions can [join the independent pilot](docs/independent-pilot.md).
 
 ## Create your first benchmark
 
-The unreleased source build includes an editable starter catalog. List the available starters,
+The alpha includes an editable starter catalog. List the available starters,
 create one, then compile and audit it. Start with synthetic data and update the provenance
 before adapting it to your own inputs.
 
