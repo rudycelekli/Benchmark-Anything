@@ -31,6 +31,22 @@ uv export --locked --no-default-groups --no-emit-project --output-file scripts/a
 uv export --locked --only-group action-build --output-file scripts/action-build.txt
 ```
 
+## Rehearse an alpha release
+
+After package CI passes on the current `main` commit, run the release workflow's
+`candidate` channel.
+
+```sh
+gh workflow run publish.yml --ref main -f channel=candidate
+```
+
+Download `alpha-distributions` for the built wheel, source archive, checksums and source
+commit. The separate `alpha-smoke-reports` artifact contains the offline demo, 100-task
+baseline, evaluator CI rehearsal and review-page smoke results from the clean wheel.
+The candidate channel uses a read-only repository token and skips
+the GitHub release and PyPI jobs. A GitHub release run on the matching tag verifies
+and promotes the exact distributions built and tested in that run.
+
 ## Verify a public release
 
 ```sh
