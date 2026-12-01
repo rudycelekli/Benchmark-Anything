@@ -1,9 +1,11 @@
 """Regrade one frozen blinded panel across two oracle configurations."""
 
 from collections import Counter
+from hashlib import sha256
+from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from . import __version__
 from .blind_review import (
@@ -30,13 +32,40 @@ class OracleComparisonCriteria(Contract):
     maximum_false_rejects: Count = 0
 
 
-class OracleComparisonRegistration(Contract):
-    schema_version: Literal["oracle-comparison-registration/v1"]
+class _RegistrationFields(Contract):
     package_version: str
     baseline_sha256: Digest
     challenger_sha256: Digest
     packet_sha256: Digest
     criteria: OracleComparisonCriteria
+
+
+class OracleComparisonRegistration(_RegistrationFields):
+    """Historical version-only registration."""
+
+    schema_version: Literal["oracle-comparison-registration/v1"]
+
+
+class OracleComparisonRegistrationV2(_RegistrationFields):
+    schema_version: Literal["oracle-comparison-registration/v2"]
+    evaluator_code_sha256: Digest
+
+
+Registration = Annotated[
+    OracleComparisonRegistration | OracleComparisonRegistrationV2,
+    Field(discriminator="schema_version"),
+]
+REGISTRATION_ADAPTER = TypeAdapter(Registration)
+
+
+def _evaluator_code_sha256() -> str:
+    root = Path(__file__).resolve().parent
+    files = {
+        file.relative_to(root).as_posix(): sha256(file.read_bytes()).hexdigest()
+        for file in root.rglob("*")
+        if file.suffix in {".py", ".html"} and file.is_file()
+    }
+    return digest(files)
 
 
 def _match_tasks(
@@ -58,20 +87,19 @@ def _match_tasks(
     return {task_id: challenger_cases[task_id] for task_id in sorted(task_ids)}
 
 
-def _registration(
+def _registration_fields(
     baseline: Bundle,
     challenger: Bundle,
     plan: BlindReviewPlan,
     criteria: OracleComparisonCriteria,
-) -> OracleComparisonRegistration:
-    return OracleComparisonRegistration(
-        schema_version="oracle-comparison-registration/v1",
-        package_version=__version__,
-        baseline_sha256=digest(baseline[0]),
-        challenger_sha256=digest(challenger[0]),
-        packet_sha256=make_review_packet(*baseline, plan)["packet_sha256"],
-        criteria=criteria,
-    )
+) -> dict:
+    return {
+        "package_version": __version__,
+        "baseline_sha256": digest(baseline[0]),
+        "challenger_sha256": digest(challenger[0]),
+        "packet_sha256": make_review_packet(*baseline, plan)["packet_sha256"],
+        "criteria": criteria,
+    }
 
 
 def register_oracle_comparison(
@@ -79,13 +107,17 @@ def register_oracle_comparison(
     challenger: Bundle,
     plan: BlindReviewPlan,
     criteria: OracleComparisonCriteria,
-) -> OracleComparisonRegistration:
+) -> OracleComparisonRegistrationV2:
     """Freeze the exact comparison inputs and limits without reading labels or grading."""
     _match_tasks(baseline, challenger, plan)
-    return _registration(baseline, challenger, plan, criteria)
+    return OracleComparisonRegistrationV2(
+        schema_version="oracle-comparison-registration/v2",
+        evaluator_code_sha256=_evaluator_code_sha256(),
+        **_registration_fields(baseline, challenger, plan, criteria),
+    )
 
 
-def _gate(report: dict, registration: OracleComparisonRegistration) -> dict:
+def _gate(report: dict, registration: Registration) -> dict:
     criteria = registration.criteria
     challenger = report["challenger"]
     transitions = report["transitions"]
@@ -145,6 +177,12 @@ def _gate(report: dict, registration: OracleComparisonRegistration) -> dict:
     decision = next(status for status in ("REJECT", "INCONCLUSIVE", "ACCEPT") if status in statuses)
     return {
         "registration_sha256": digest(registration),
+        "registration_schema_version": registration.schema_version,
+        "evaluator_code_sha256": (
+            registration.evaluator_code_sha256
+            if isinstance(registration, OracleComparisonRegistrationV2)
+            else None
+        ),
         "decision": decision,
         "checks": checks,
         "scope": "Fixed reviewed panel. The digest establishes identity, and the operator records timing.",
@@ -166,7 +204,7 @@ def compare_oracles(
     second: BlindReviewLabels,
     adjudication: BlindAdjudication | None = None,
     *,
-    registration: OracleComparisonRegistration | None = None,
+    registration: Registration | None = None,
     registration_sha256: str | None = None,
 ) -> dict:
     """Keep the public task and submitted changes fixed while changing the oracle."""
@@ -174,13 +212,19 @@ def compare_oracles(
     if (registration is None) != (registration_sha256 is None):
         raise ValueError("registered comparisons require both a registration and its frozen digest")
     if registration is not None:
-        registration = OracleComparisonRegistration.model_validate(
-            registration.model_dump(mode="python")
-        )
+        registration = REGISTRATION_ADAPTER.validate_python(registration.model_dump(mode="python"))
         if digest(registration) != registration_sha256:
             raise ValueError("registration digest differs from the frozen value")
-        if registration != _registration(baseline, challenger, plan, registration.criteria):
+        expected = _registration_fields(baseline, challenger, plan, registration.criteria)
+        if registration.model_dump(
+            mode="json", exclude={"schema_version", "evaluator_code_sha256"}
+        ) != _RegistrationFields(**expected).model_dump(mode="json"):
             raise ValueError("registration differs from this suite pair, packet or package version")
+        if (
+            isinstance(registration, OracleComparisonRegistrationV2)
+            and registration.evaluator_code_sha256 != _evaluator_code_sha256()
+        ):
+            raise ValueError("evaluator code differs from the frozen registration")
     participants = {identity_key(first.reviewer), identity_key(second.reviewer)}
     if adjudication is not None:
         participants.add(identity_key(adjudication.adjudicator))

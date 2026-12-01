@@ -210,8 +210,15 @@ grades a submission. Save the printed SHA-256 in the study record independently 
 registration file. The digest identifies the frozen content. A dated study record or
 external timestamp establishes when it was registered.
 
+New registrations also bind the evaluator package's Python and HTML files by content.
+A different build with the same package version is rejected before scoring when those
+files differ. Record and verify the exact wheel checksum, dependency lock and interpreter
+environment separately. Existing version-only registrations remain readable. Reproduce
+those with their originally recorded artifacts.
+
 ```sh
 benchmark-anything schema oracle-comparison-criteria
+benchmark-anything schema oracle-comparison-registration
 benchmark-anything register-oracle-comparison BASELINE CHALLENGER --plan PLAN.json \
   --criteria CRITERIA.json > REGISTRATION.json
 benchmark-anything compare-oracles BASELINE CHALLENGER --plan PLAN.json \

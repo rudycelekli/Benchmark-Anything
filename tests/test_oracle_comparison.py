@@ -176,6 +176,44 @@ def test_registration_is_frozen_and_cannot_be_reused_for_another_pair(comparison
     with pytest.raises(ValueError, match="both a registration"):
         module.compare_oracles(baseline, challenger, plan, first, second, registration=registration)
 
+    monkeypatch.setattr(module, "_evaluator_code_sha256", lambda: "0" * 64)
+    with pytest.raises(ValueError, match="evaluator code differs"):
+        module.compare_oracles(
+            baseline,
+            challenger,
+            plan,
+            first,
+            second,
+            registration=registration,
+            registration_sha256=original_digest,
+        )
+
+
+def test_legacy_registration_preserves_its_original_serialized_digest(comparison):
+    from benchmark_anything.oracle_comparison import (
+        REGISTRATION_ADAPTER,
+        OracleComparisonCriteria,
+        register_oracle_comparison,
+    )
+
+    baseline, challenger, plan, first, second, *_ = comparison
+    registered = register_oracle_comparison(baseline, challenger, plan, OracleComparisonCriteria())
+    legacy = registered.model_dump(mode="json", exclude={"evaluator_code_sha256"})
+    legacy["schema_version"] = "oracle-comparison-registration/v1"
+    validated = REGISTRATION_ADAPTER.validate_python(legacy)
+    assert digest(legacy) == digest(validated)
+    report = compare_oracles(
+        baseline,
+        challenger,
+        plan,
+        first,
+        second,
+        registration=validated,
+        registration_sha256=digest(legacy),
+    )
+    assert report["gate"]["registration_schema_version"] == "oracle-comparison-registration/v1"
+    assert report["gate"]["evaluator_code_sha256"] is None
+
 
 def test_registered_gate_distinguishes_rejection_inconclusive_and_acceptance(comparison):
     from benchmark_anything.blind_review import BlindAdjudication, ReviewLabel
@@ -230,6 +268,7 @@ def test_cli_registered_comparison_emits_rejection_and_nonzero_exit(comparison, 
     )
     result = capsys.readouterr()
     registration = json.loads(result.out)
+    assert registration["schema_version"] == "oracle-comparison-registration/v2"
     assert result.err.strip() == f"Registration SHA-256 {digest(registration)}"
     atomic_json(tmp_path / "registration.json", registration)
     assert (
@@ -248,7 +287,9 @@ def test_cli_registered_comparison_emits_rejection_and_nonzero_exit(comparison, 
         )
         == 1
     )
-    assert json.loads(capsys.readouterr().out)["gate"]["decision"] == "REJECT"
+    gate = json.loads(capsys.readouterr().out)["gate"]
+    assert gate["decision"] == "REJECT"
+    assert gate["evaluator_code_sha256"] == registration["evaluator_code_sha256"]
 
 
 def test_registered_gate_never_accepts_a_critical_false_accept(comparison):

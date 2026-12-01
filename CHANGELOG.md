@@ -8,6 +8,7 @@
 - Compare frozen regression reports across runs and identify changed verdicts.
 - Withhold independent-candidate intervals when sampled rows share declared source, task, template, or rule groups.
 - Preflight a frozen review plan for sampling overlap before collecting labels or running the grader.
+- Bind new matched grader registrations to the evaluator package's file hashes, even across builds with the same version.
 - Grade TOML configuration structurally with whole-document or scoped typed equality.
 - Bundle an offline CI rehearsal that exports a workspace, plan, manifest, and evidence report.
 

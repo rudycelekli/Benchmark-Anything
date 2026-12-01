@@ -418,6 +418,7 @@ def _parser() -> argparse.ArgumentParser:
             "candidate-panel",
             "blind-review-plan",
             "oracle-comparison-criteria",
+            "oracle-comparison-registration",
             "external-oracle-verdicts",
             "blind-review-labels",
             "blind-review-adjudication",
@@ -740,12 +741,10 @@ def main(argv: list[str] | None = None) -> int:
                         else None
                     )
                     if args.command == "compare-oracles":
-                        from .oracle_comparison import OracleComparisonRegistration, compare_oracles
+                        from .oracle_comparison import REGISTRATION_ADAPTER, compare_oracles
 
                         registration = (
-                            OracleComparisonRegistration.model_validate(
-                                read_json(args.registration)
-                            )
+                            REGISTRATION_ADAPTER.validate_python(read_json(args.registration))
                             if args.registration
                             else None
                         )
@@ -921,6 +920,10 @@ def main(argv: list[str] | None = None) -> int:
                 models["candidate-panel"] = CandidatePanel
             if args.object == "dataset-row":
                 _emit(TypeAdapter(DatasetRow).json_schema())
+            elif args.object == "oracle-comparison-registration":
+                from .oracle_comparison import REGISTRATION_ADAPTER
+
+                _emit(REGISTRATION_ADAPTER.json_schema())
             else:
                 _emit(models[args.object].model_json_schema())
         return 0
