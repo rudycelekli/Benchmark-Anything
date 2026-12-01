@@ -5,6 +5,7 @@
 - Add suite-bound evaluator regression checks and a reusable GitHub Action with retained reports.
 - Hash-lock the Action's dependencies and record the runtime lock digest alongside its verdict counts.
 - Freeze authored regression plans into manifests only after the expected verdicts match.
+- Compare frozen regression reports across runs and identify changed verdicts.
 - Bundle an offline CI rehearsal that exports a workspace, plan, manifest, and evidence report.
 
 - Capture explicitly selected text files from before and after directories for workflow compilation.

@@ -71,3 +71,15 @@ Match the reported model digests before comparing fresh runs. Fresh inference ca
 Replay checks the exact recorded submissions. The study script retains submissions in the
 operator's local evidence directory and writes a shareable outcome summary.
 See the [acceptance ledger](acceptance.md) for independent qualification criteria.
+
+## Synthetic evaluator reproduction
+
+An isolated macOS arm64 rerun on Python 3.12.11 reproduced all six verdicts from the
+hosted Linux run on Python 3.12.16. Both runs used the same evaluator source commit,
+runtime dependency lock, suite digest and manifest digest. The canonical verdict reports
+had the same SHA-256. This is a maintainer-run test with a synthetic fixture.
+[Machine-readable receipt](evidence/synthetic-regression-reproduction.json) ·
+[Hosted Linux run](https://github.com/rudycelekli/Benchmark-Anything/actions/runs/46708993749)
+
+[Compare two regression reports](protocol.md#verify-a-reproduction) records verdict
+changes while checking that both reports cover the same frozen inputs.

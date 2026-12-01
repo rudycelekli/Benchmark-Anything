@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 
 import pytest
 
@@ -58,6 +59,55 @@ def test_regression_ci_fails_on_verdict_drift_and_returns_all_outcomes(frozen, t
     assert result["checked"] == 3 and result["matched"] == 2
     assert result["outcomes"][-1]["actual"] == "invalid_submission"
     assert all("changes" not in row for row in result["outcomes"])
+
+
+def test_compare_frozen_reports_distinguishes_reproduction_from_correctness(
+    frozen, tmp_path, capsys
+):
+    _, public, private, manifest = frozen
+    manifest.checks[-1].expected = "fail"
+    report = regression.check_regressions(public, private, manifest)
+    baseline = tmp_path / "baseline.json"
+    reproduced = tmp_path / "reproduced.json"
+    atomic_json(baseline, report)
+    atomic_json(reproduced, {**report, "outcomes": list(reversed(report["outcomes"]))})
+    args = ["compare-regression-reports", str(baseline), str(reproduced)]
+    assert main(args) == 0
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["reproduced"] and comparison["same_verdicts"] == 3
+    assert comparison["reproduction_expectations_matched"] == 2
+
+    updated = deepcopy(report)
+    updated["outcomes"][-1].update(actual="fail", matched=True)
+    updated.update(passed=True, matched=3, mismatches=[])
+    atomic_json(reproduced, updated)
+    assert main(args) == 1
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["differences"] == [
+        {"id": "malformed", "baseline": "invalid_submission", "reproduction": "fail"}
+    ]
+    assert comparison["same_verdicts"] == 2
+
+
+@pytest.mark.parametrize("mutation", ["manifest", "proposal", "denominator", "coverage"])
+def test_report_comparison_rejects_incompatible_or_inconsistent_inputs(frozen, tmp_path, mutation):
+    _, public, private, manifest = frozen
+    report = regression.check_regressions(public, private, manifest)
+    changed = deepcopy(report)
+    if mutation == "manifest":
+        changed["manifest_sha256"] = "0" * 64
+    elif mutation == "proposal":
+        changed["outcomes"][-1]["proposal_sha256"] = "0" * 64
+    elif mutation == "denominator":
+        changed["matched"] -= 1
+    else:
+        changed["outcomes"].pop()
+        changed.update(checked=2, matched=2)
+    baseline = tmp_path / "baseline.json"
+    reproduction = tmp_path / "reproduction.json"
+    atomic_json(baseline, report)
+    atomic_json(reproduction, changed)
+    assert main(["compare-regression-reports", str(baseline), str(reproduction)]) == 2
 
 
 @pytest.mark.parametrize("change", ["stale-suite", "unknown-task", "duplicate-proposal"])

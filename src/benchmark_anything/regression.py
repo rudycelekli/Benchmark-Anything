@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 
 from . import __version__
 from .bundles import PrivateBundle, PublicBundle, matching_cases
-from .contracts import Attempt, Contract, Digest, Slug, digest
+from .contracts import Attempt, Contract, Digest, Slug, Text, digest
 from .evaluator import judge
 
 ExpectedVerdict = Literal["pass", "fail", "invalid_submission"]
@@ -40,6 +40,80 @@ class RegressionPlan(_RegressionChecks):
 class RegressionManifest(_RegressionChecks):
     schema_version: Literal["evaluator-regression/v1"]
     suite_sha256: Digest
+
+
+class RegressionOutcome(Contract):
+    id: Slug
+    task_id: Slug
+    proposal_sha256: Digest
+    expected: ExpectedVerdict
+    actual: ExpectedVerdict
+    matched: bool
+
+
+class RegressionReport(Contract):
+    schema_version: Literal["evaluator-regression-report/v1"]
+    package_version: Text
+    suite_sha256: Digest
+    manifest_sha256: Digest
+    checked: Annotated[int, Field(ge=1, le=10_000)]
+    matched: Annotated[int, Field(ge=0, le=10_000)]
+    mismatches: Annotated[list[Slug], Field(max_length=10_000)]
+    passed: bool
+    outcomes: Annotated[list[RegressionOutcome], Field(min_length=1, max_length=10_000)]
+
+    @model_validator(mode="after")
+    def verify_outcomes(self) -> RegressionReport:
+        if len({row.id for row in self.outcomes}) != len(self.outcomes):
+            raise ValueError("regression report contains duplicate check IDs")
+        if any(row.matched != (row.expected == row.actual) for row in self.outcomes):
+            raise ValueError("regression outcome match disagrees with its verdict")
+        mismatches = sorted(row.id for row in self.outcomes if not row.matched)
+        if (
+            self.checked != len(self.outcomes)
+            or self.matched != self.checked - len(mismatches)
+            or sorted(self.mismatches) != mismatches
+            or self.passed != (not mismatches)
+        ):
+            raise ValueError("regression report summary disagrees with its outcomes")
+        return self
+
+
+def compare_regression_reports(baseline: RegressionReport, reproduction: RegressionReport) -> dict:
+    """Check verdict parity between two reports claiming the same frozen inputs."""
+    baseline = RegressionReport.model_validate(baseline.model_dump(mode="python"))
+    reproduction = RegressionReport.model_validate(reproduction.model_dump(mode="python"))
+    if (baseline.suite_sha256, baseline.manifest_sha256) != (
+        reproduction.suite_sha256,
+        reproduction.manifest_sha256,
+    ):
+        raise ValueError("regression reports belong to different suites or manifests")
+    left = {row.id: row for row in baseline.outcomes}
+    right = {row.id: row for row in reproduction.outcomes}
+    if left.keys() != right.keys():
+        raise ValueError("regression reports cover different checks")
+    differences = []
+    for identifier in sorted(left):
+        a, b = left[identifier], right[identifier]
+        if (a.task_id, a.proposal_sha256, a.expected) != (b.task_id, b.proposal_sha256, b.expected):
+            raise ValueError("regression reports disagree on the frozen check inputs")
+        if a.actual != b.actual:
+            differences.append({"id": identifier, "baseline": a.actual, "reproduction": b.actual})
+    return {
+        "schema_version": "evaluator-regression-comparison/v1",
+        "suite_sha256": baseline.suite_sha256,
+        "manifest_sha256": baseline.manifest_sha256,
+        "baseline_report_sha256": digest(baseline),
+        "reproduction_report_sha256": digest(reproduction),
+        "baseline_package_version": baseline.package_version,
+        "reproduction_package_version": reproduction.package_version,
+        "baseline_expectations_matched": baseline.matched,
+        "reproduction_expectations_matched": reproduction.matched,
+        "checked": len(left),
+        "same_verdicts": len(left) - len(differences),
+        "reproduced": not differences,
+        "differences": differences,
+    }
 
 
 def freeze_regression(

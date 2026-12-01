@@ -351,6 +351,12 @@ def _parser() -> argparse.ArgumentParser:
     regression.add_argument("workspace", type=Path)
     regression.add_argument("--manifest", type=Path, required=True)
 
+    compare_regression = commands.add_parser(
+        "compare-regression-reports", help="verify verdict parity across two frozen CI reports"
+    )
+    compare_regression.add_argument("baseline", type=Path)
+    compare_regression.add_argument("reproduction", type=Path)
+
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
     reproducibility.add_argument("--run", type=Path, required=True)
@@ -402,6 +408,7 @@ def _parser() -> argparse.ArgumentParser:
             "release-evidence",
             "evaluator-regression",
             "evaluator-regression-plan",
+            "evaluator-regression-report",
             "candidate-panel",
             "blind-review-plan",
             "oracle-comparison-criteria",
@@ -774,6 +781,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             _emit(report)
             return 0 if report["passed"] else 1
+        elif args.command == "compare-regression-reports":
+            from .regression import RegressionReport, compare_regression_reports
+
+            baseline = RegressionReport.model_validate(read_json(args.baseline, 8_000_000))
+            reproduction = RegressionReport.model_validate(read_json(args.reproduction, 8_000_000))
+            comparison = compare_regression_reports(baseline, reproduction)
+            _emit(comparison)
+            return 0 if comparison["reproduced"] else 1
         elif args.command == "replay":
             public, private = load_workspace(args.workspace)
             run_record = Run.model_validate(read_json(args.run))
@@ -866,13 +881,18 @@ def main(argv: list[str] | None = None) -> int:
                 from .external_oracle import ExternalOracleVerdicts
 
                 models["external-oracle-verdicts"] = ExternalOracleVerdicts
-            if args.object in {"evaluator-regression", "evaluator-regression-plan"}:
-                from .regression import RegressionManifest, RegressionPlan
+            if args.object in {
+                "evaluator-regression",
+                "evaluator-regression-plan",
+                "evaluator-regression-report",
+            }:
+                from .regression import RegressionManifest, RegressionPlan, RegressionReport
 
                 models.update(
                     {
                         "evaluator-regression": RegressionManifest,
                         "evaluator-regression-plan": RegressionPlan,
+                        "evaluator-regression-report": RegressionReport,
                     }
                 )
             if args.object == "file-capture-config":

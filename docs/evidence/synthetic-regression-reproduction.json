@@ -1,0 +1,30 @@
+{
+  "baseline": {
+    "python": "3.12.16",
+    "runner_os": "Linux",
+    "workflow": "https://github.com/rudycelekli/Benchmark-Anything/actions/runs/46708993749"
+  },
+  "comparison": {
+    "baseline_expectations_matched": 6,
+    "baseline_package_version": "0.5.0a4",
+    "baseline_report_sha256": "8735a35099afd9424be64c400320a3cbddbdc09219055ea00909918d0ee92e6b",
+    "checked": 6,
+    "differences": [],
+    "manifest_sha256": "43ad4c30664dbc051b74a5d896b111cf60877cc892d9f43aaac74a360ce76f0b",
+    "reproduced": true,
+    "reproduction_expectations_matched": 6,
+    "reproduction_package_version": "0.5.0a4",
+    "reproduction_report_sha256": "8735a35099afd9424be64c400320a3cbddbdc09219055ea00909918d0ee92e6b",
+    "same_verdicts": 6,
+    "schema_version": "evaluator-regression-comparison/v1",
+    "suite_sha256": "b46c88e24362dec91cdd57dd36fdc469ba6206d6349fb7e4fc1f4b2009c9006e"
+  },
+  "evaluator_source_commit": "2fca1bbfd159b91943bd82cc57d0aa91664b4cb5",
+  "independent_operator": false,
+  "reproduction": {
+    "python": "3.12.11",
+    "runner": "macOS-27.0.1-arm64-arm-64bit"
+  },
+  "runtime_lock_sha256": "19a723d698ca40c50080fea6b80852e38b9c1af2050584e552407b561e0c7b8e",
+  "schema_version": "synthetic-regression-reproduction/v1"
+}

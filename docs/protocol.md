@@ -185,3 +185,20 @@ runtime dependency lock digest. Keep reports with protected task IDs in authoriz
 The [package workflow](../.github/workflows/ci.yml) uses this action on its clean wheels,
 compares source and wheel verdicts, and verifies that a deliberately changed verdict fails
 the action and retains the report.
+
+### Verify a reproduction
+
+Provide the frozen fixture through an approved channel to a second operator. Record the
+package or Action commit, dependency lock digest, Python version and OS for each run.
+Compare the two JSON reports once the operator has run the same manifest independently.
+
+```sh
+benchmark-anything compare-regression-reports baseline.json reproduction.json > parity.json
+```
+
+Exit `0` means every actual verdict matched, including any repeated failure to meet an
+expectation. Exit `1` means a verdict changed. Exit `2` means malformed evidence or different
+frozen inputs. The comparison requires the same suite and manifest digests, full check
+coverage and matching proposal digests and expectations. It records both report digests and
+package versions. This check compares supplied evidence. Operator identity, environment
+provenance and approval to disclose reports still come from the study record.
