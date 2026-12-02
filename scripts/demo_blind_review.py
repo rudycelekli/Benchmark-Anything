@@ -144,6 +144,8 @@ def demo(*, mode: str = "single") -> dict:
                 "labels": labels,
             }
         )
+        if mode == "ballot":
+            return decisions.model_dump(mode="json")
         if mode != "single":
             disputed = next(
                 ref
@@ -155,7 +157,6 @@ def demo(*, mode: str = "single") -> dict:
             other.labels[disputed].rationale = "The phrase was treated as sufficient."
             if mode == "disputes":
                 return make_adjudication_packet(public, private, plan, decisions, other)
-            preliminary = audit_blind_panel(public, private, plan, decisions, other)
             resolution = BlindAdjudication(
                 schema_version="blind-review-adjudication/v1",
                 packet_sha256=packet["packet_sha256"],
@@ -163,6 +164,8 @@ def demo(*, mode: str = "single") -> dict:
                 adjudicator="fixture-adjudicator",
                 labels={disputed: decisions.labels[disputed]},
             )
+            if mode == "resolution":
+                return resolution.model_dump(mode="json")
             if mode in {"compare", "gate"}:
                 paired = compare_oracles(
                     (public, private),
@@ -198,6 +201,7 @@ def demo(*, mode: str = "single") -> dict:
                 assert measured["transitions"]["regression"] == 0
                 assert measured["scored_pairs"] == 3
                 return measured
+            preliminary = audit_blind_panel(public, private, plan, decisions, other)
             report = audit_blind_panel(public, private, plan, decisions, other, resolution)
             assert preliminary["confusion"]["abstain"] == 1
             assert preliminary["confusion"]["false_accept"] == 0
@@ -220,8 +224,12 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--panel", action="store_true", help="exercise two ballots and adjudication")
     mode.add_argument("--packet", action="store_true", help="export an unlabeled practice packet")
+    mode.add_argument("--ballot", action="store_true", help="export a completed practice ballot")
     mode.add_argument(
         "--disputes", action="store_true", help="export a practice adjudication packet"
+    )
+    mode.add_argument(
+        "--resolution", action="store_true", help="export a completed practice resolution"
     )
     mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
     mode.add_argument("--gate", action="store_true", help="exercise a registered promotion gate")

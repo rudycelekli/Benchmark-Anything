@@ -27,6 +27,7 @@ benchmark-anything schema blind-review-plan
 benchmark-anything schema blind-review-labels
 benchmark-anything oracle-review-packet WORKSPACE --plan PLAN.json > PACKET.json
 benchmark-anything oracle-review-page PACKET.json --out REVIEW.html
+benchmark-anything oracle-validate-ballot PACKET.json --ballot LABELS.json > RECEIPT.json
 benchmark-anything audit-blind-review WORKSPACE --plan PLAN.json \
   --labels LABELS.json > AUDIT.json
 ```
@@ -41,6 +42,11 @@ review materials. When resuming, open the same page and choose **Open draft**. T
 packet and adjudication projection before restoring entries. Send the completed ballot or
 resolution from **Download ballot** or **Download resolution**. Drafts contain unfinished work
 and use a separate format from the final review records.
+
+Validate each completed ballot as it arrives. The intake command needs only the original
+blinded packet and the returned ballot. It checks the packet digest, record format and
+exact candidate coverage, then emits a receipt with digests, record type and candidate count.
+Reviewer authentication, independence checks and grading remain part of the audit workflow.
 
 Reviewers see each task's prompt, inputs, environment, limits and allowed actions, plus proposed
 changes. They return the packet digest, their identity,
@@ -71,6 +77,7 @@ benchmark-anything oracle-adjudication-packet WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json > DISPUTES.json
 benchmark-anything oracle-review-page DISPUTES.json --out RESOLVE.html
 benchmark-anything schema blind-review-adjudication
+benchmark-anything oracle-validate-ballot DISPUTES.json --ballot RESOLUTION.json > RESOLUTION-RECEIPT.json
 benchmark-anything audit-blind-panel WORKSPACE --plan PLAN.json \
   --labels FIRST.json SECOND.json --adjudication RESOLUTION.json > FINAL.json
 ```
@@ -131,6 +138,15 @@ python scripts/demo_blind_review.py --packet > review-packet.json
 benchmark-anything oracle-review-page review-packet.json --out review.html
 python scripts/demo_blind_review.py --disputes > disputes.json
 benchmark-anything oracle-review-page disputes.json --out resolve.html
+```
+
+To rehearse intake without entering labels in the browser, generate the synthetic records.
+
+```sh
+python scripts/demo_blind_review.py --ballot > practice-ballot.json
+benchmark-anything oracle-validate-ballot review-packet.json --ballot practice-ballot.json
+python scripts/demo_blind_review.py --resolution > practice-resolution.json
+benchmark-anything oracle-validate-ballot disputes.json --ballot practice-resolution.json
 ```
 
 To see how the grader and the synthetic fixture labels disagree, run:

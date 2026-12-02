@@ -1,4 +1,4 @@
-"""Render a standalone browser ballot from a blinded review packet."""
+"""Render blinded review packets and check returned ballots offline."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .blind_review import ReviewLabel
+from .blind_review import BlindAdjudication, BlindReviewLabels, ReviewLabel
 from .bundles import read_json
 from .contracts import Contract, Digest, Limits, Text, canonical, digest
 
@@ -106,9 +106,7 @@ def _review_diffs(packet: ReviewPacket | AdjudicationPacket) -> dict:
     return previews
 
 
-def write_review_page(packet_path: Path, destination: Path) -> None:
-    if destination.suffix.lower() != ".html":
-        raise ValueError("review page destination must end in .html")
+def _load_review_packet(packet_path: Path) -> tuple[ReviewPacket | AdjudicationPacket, dict]:
     raw = read_json(packet_path, MAX_REVIEW_PAGE_PACKET_BYTES)
     if not isinstance(raw, dict):
         raise TypeError("review packet must be an object")
@@ -128,7 +126,37 @@ def write_review_page(packet_path: Path, destination: Path) -> None:
     payload = {key: value for key, value in raw.items() if key != checksum_field}
     if digest(payload) != raw[checksum_field]:
         raise ValueError("review packet digest mismatch")
+    return packet, raw
 
+
+def validate_ballot(packet_path: Path, ballot_path: Path) -> dict:
+    """Check a completed record against its blinded packet without running the grader."""
+    packet, _ = _load_review_packet(packet_path)
+    raw = read_json(ballot_path)
+    record: BlindAdjudication | BlindReviewLabels
+    if isinstance(packet, AdjudicationPacket):
+        record = BlindAdjudication.model_validate(raw)
+        if sorted(record.ballot_sha256) != sorted(packet.ballot_sha256):
+            raise ValueError("adjudication belongs to different original ballots")
+    else:
+        record = BlindReviewLabels.model_validate(raw)
+    if record.packet_sha256 != packet.packet_sha256:
+        raise ValueError("record belongs to a different review packet")
+    if record.labels.keys() != packet.candidates.keys():
+        raise ValueError("record must cover every packet candidate exactly once")
+    return {
+        "schema_version": "blind-ballot-intake/v1",
+        "record_type": record.schema_version,
+        "record_sha256": digest(record),
+        "packet_sha256": packet.packet_sha256,
+        "candidate_count": len(record.labels),
+    }
+
+
+def write_review_page(packet_path: Path, destination: Path) -> None:
+    if destination.suffix.lower() != ".html":
+        raise ValueError("review page destination must end in .html")
+    packet, raw = _load_review_packet(packet_path)
     template = Path(__file__).with_name("review_page.html").read_text(encoding="utf-8")
     # A literal '<' inside the JSON could close the script data element.
     data = canonical(raw).decode("utf-8").replace("<", r"\u003c")

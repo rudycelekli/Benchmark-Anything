@@ -71,6 +71,16 @@ jobs:
           resolution = disputes.with_suffix(".html")
           subprocess.run([*command, "oracle-review-page", str(disputes), "--out", str(resolution)], check=True)
           assert json.loads(disputes.read_bytes())["projection_sha256"] in resolution.read_text(encoding="utf-8")
+          for source, mode, count in [(packet, "--ballot", 3), (disputes, "--resolution", 1)]:
+              record = source.with_name(f"practice-{mode[2:]}.json")
+              record.write_bytes(subprocess.check_output(
+                  ["uv", "run", "--no-sync", "python", "scripts/demo_blind_review.py", mode]
+              ))
+              receipt = json.loads(subprocess.check_output(
+                  [*command, "oracle-validate-ballot", str(source), "--ballot", str(record)]
+              ))
+              assert receipt["candidate_count"] == count, receipt
+              assert receipt["packet_sha256"] == json.loads(source.read_bytes())["packet_sha256"]
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as outputs:
               outputs.write(f"wheel={wheel.as_posix()}\n")
       - name: Freeze reviewed expected verdicts

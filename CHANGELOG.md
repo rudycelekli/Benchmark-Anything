@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0.5.0a4)
+## Unreleased
+
+- Validate a returned blind ballot or adjudication against its packet offline and emit a receipt.
+
+## 0.5.0a4
 
 - Add suite-bound evaluator regression checks and a reusable GitHub Action with retained reports.
 - Hash-lock the Action's dependencies and record the runtime lock digest alongside its verdict counts.

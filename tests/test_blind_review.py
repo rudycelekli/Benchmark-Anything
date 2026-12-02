@@ -273,6 +273,63 @@ def _panel_fixture(review, *, sampling="independent-candidates"):
     return workspace, public, private, plan, first, second, adjudication, disputed
 
 
+def test_ballot_intake_checks_one_record_and_emits_only_receipt(review, tmp_path, capsys):
+    _, _, _, _, _, packet, labels = review
+    source = tmp_path / "packet.json"
+    ballot = tmp_path / "ballot.json"
+    source.write_bytes(canonical(packet))
+    ballot.write_bytes(canonical(labels))
+    args = ["oracle-validate-ballot", str(source), "--ballot", str(ballot)]
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "schema_version": "blind-ballot-intake/v1",
+        "record_type": labels.schema_version,
+        "record_sha256": digest(labels),
+        "packet_sha256": labels.packet_sha256,
+        "candidate_count": len(labels.labels),
+    }
+
+    incomplete = labels.model_copy(deep=True)
+    incomplete.labels.pop(next(iter(incomplete.labels)))
+    for bad_record, message in [
+        (incomplete, "cover every packet candidate"),
+        (labels.model_copy(update={"packet_sha256": "0" * 64}), "different review packet"),
+        (labels.model_copy(update={"schema_version": "blind-review-draft/v1"}), "schema_version"),
+    ]:
+        ballot.write_bytes(canonical(bad_record))
+        assert main(args) == 2
+        captured = capsys.readouterr()
+        assert message in captured.err
+        assert captured.out == ""
+
+
+def test_adjudication_intake_checks_projection_and_original_ballots(review, tmp_path, capsys):
+    from benchmark_anything.blind_review import make_adjudication_packet
+
+    _, public, private, plan, first, second, resolution, disputed = _panel_fixture(review)
+    packet = make_adjudication_packet(public, private, plan, first, second)
+    source = tmp_path / "disputes.json"
+    ballot = tmp_path / "resolution.json"
+    source.write_bytes(canonical(packet))
+    ballot.write_bytes(canonical(resolution))
+    args = ["oracle-validate-ballot", str(source), "--ballot", str(ballot)]
+    assert main(args) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["record_sha256"] == digest(resolution)
+    assert receipt["candidate_count"] == 1
+
+    different = resolution.model_copy(update={"ballot_sha256": ["0" * 64, digest(first)]})
+    ballot.write_bytes(canonical(different))
+    assert main(args) == 2
+    assert "different original ballots" in capsys.readouterr().err
+
+    ballot.write_bytes(canonical(resolution))
+    packet["candidates"][disputed]["original_labels"][0]["rationale"] = "Changed in transit."
+    source.write_bytes(canonical(packet))
+    assert main(args) == 2
+    assert "review packet digest mismatch" in capsys.readouterr().err
+
+
 def test_panel_withholds_disputed_rows_and_preserves_raw_agreement(review):
     from benchmark_anything.blind_review import audit_blind_panel
 
