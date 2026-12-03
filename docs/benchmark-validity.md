@@ -229,14 +229,20 @@ external timestamp establishes when it was registered.
 New registrations also bind the evaluator package's Python and HTML files by content.
 A different build with the same package version is rejected before scoring when those
 files differ. Record and verify the exact wheel checksum, dependency lock and interpreter
-environment separately. Existing version-only registrations remain readable. Reproduce
-those with their originally recorded artifacts.
+environment in the study record. With both digests from that record, verify the wheel
+before installing it, with only the wheel and registration on hand. The command checks
+the wheel bytes and package metadata, and for v2 it also checks the registered Python
+and HTML inventory. A v1 receipt has a null code digest because those registrations
+recorded only the version. Use the original wheel digest for either version.
 
 ```sh
 benchmark-anything schema oracle-comparison-criteria
 benchmark-anything schema oracle-comparison-registration
 benchmark-anything register-oracle-comparison BASELINE CHALLENGER --plan PLAN.json \
   --criteria CRITERIA.json > REGISTRATION.json
+benchmark-anything oracle-verify-wheel EVALUATOR.whl \
+  --wheel-sha256 "$FROZEN_WHEEL_SHA256" --registration REGISTRATION.json \
+  --registration-sha256 "$FROZEN_REGISTRATION_SHA256" > WHEEL-RECEIPT.json
 benchmark-anything compare-oracles BASELINE CHALLENGER --plan PLAN.json \
   --labels FIRST.json SECOND.json --adjudication RESOLUTION.json \
   --registration REGISTRATION.json --registration-sha256 "$FROZEN_REGISTRATION_SHA256"

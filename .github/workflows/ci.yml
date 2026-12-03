@@ -37,6 +37,7 @@ jobs:
         id: build-receipt
         shell: python
         run: |
+          import hashlib
           import json
           import os
           import subprocess
@@ -81,6 +82,21 @@ jobs:
               ))
               assert receipt["candidate_count"] == count, receipt
               assert receipt["packet_sha256"] == json.loads(source.read_bytes())["packet_sha256"]
+          registration = packet.with_name("practice-registration.json")
+          registration.write_bytes(subprocess.check_output(
+              ["uv", "run", "--no-sync", "python", "scripts/demo_blind_review.py", "--registration"]
+          ))
+          with wheel.open("rb") as stream:
+              wheel_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+          record = json.loads(registration.read_bytes())
+          canonical = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+          receipt = json.loads(subprocess.check_output([
+              *command, "oracle-verify-wheel", str(wheel), "--wheel-sha256", wheel_sha256,
+              "--registration", str(registration),
+              "--registration-sha256", hashlib.sha256(canonical).hexdigest(),
+          ]))
+          assert receipt["wheel_sha256"] == wheel_sha256
+          assert receipt["evaluator_code_sha256"] == record["evaluator_code_sha256"]
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as outputs:
               outputs.write(f"wheel={wheel.as_posix()}\n")
       - name: Freeze reviewed expected verdicts

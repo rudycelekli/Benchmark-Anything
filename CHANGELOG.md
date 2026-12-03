@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Verify a frozen evaluator wheel against its comparison registration before installation.
 - Validate a returned blind ballot or adjudication against its packet offline and emit a receipt.
 
 ## 0.5.0a4

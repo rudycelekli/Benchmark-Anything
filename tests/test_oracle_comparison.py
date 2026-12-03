@@ -1,5 +1,7 @@
 import json
+from hashlib import sha256
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
@@ -13,6 +15,83 @@ from benchmark_anything.contracts import digest
 from benchmark_anything.oracle_comparison import compare_oracles
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "artifact-delivery.json"
+
+
+def test_verify_wheel_checks_frozen_artifact_and_registered_code(tmp_path, capsys):
+    wheel = tmp_path / "evaluator.whl"
+    registration_path = tmp_path / "registration.json"
+    code = b"raise RuntimeError('wheel inspection must not execute code')"
+    metadata = "Metadata-Version: 2.4\nName: benchmark-anything\nVersion: 1.0\n"
+    registration = {
+        "schema_version": "oracle-comparison-registration/v2",
+        "package_version": "1.0",
+        "baseline_sha256": "a" * 64,
+        "challenger_sha256": "b" * 64,
+        "packet_sha256": "c" * 64,
+        "criteria": {
+            "minimum_valid_pairs": 1,
+            "minimum_invalid_pairs": 1,
+            "minimum_fixed": 1,
+            "maximum_regressions": 0,
+            "maximum_false_accepts": 0,
+            "maximum_false_rejects": 0,
+        },
+        "evaluator_code_sha256": digest({"__init__.py": sha256(code).hexdigest()}),
+    }
+    atomic_json(registration_path, registration)
+
+    def build(code_bytes: bytes, wheel_metadata: str = metadata) -> str:
+        with ZipFile(wheel, "w") as archive:
+            archive.writestr("benchmark_anything-1.0.dist-info/METADATA", wheel_metadata)
+            archive.writestr("benchmark_anything/__init__.py", code_bytes)
+        return sha256(wheel.read_bytes()).hexdigest()
+
+    def verify(wheel_hash: str, registration_hash: str) -> int:
+        return main(
+            [
+                "oracle-verify-wheel",
+                str(wheel),
+                "--wheel-sha256",
+                wheel_hash,
+                "--registration",
+                str(registration_path),
+                "--registration-sha256",
+                registration_hash,
+            ]
+        )
+
+    frozen_hash = digest(registration)
+    wheel_hash = build(code)
+    assert verify(wheel_hash, frozen_hash) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "schema_version": "oracle-wheel-verification/v1",
+        "registration_schema_version": registration["schema_version"],
+        "registration_sha256": frozen_hash,
+        "wheel_sha256": wheel_hash,
+        "package_version": "1.0",
+        "evaluator_code_sha256": registration["evaluator_code_sha256"],
+    }
+
+    replacement_hash = build(b"pass")
+    for target_hash, registration_hash, message in [
+        (replacement_hash, "0" * 64, "registration digest differs"),
+        (wheel_hash, frozen_hash, "wheel digest differs"),
+        (replacement_hash, frozen_hash, "wheel evaluator code differs"),
+    ]:
+        assert verify(target_hash, registration_hash) == 2
+        captured = capsys.readouterr()
+        assert message in captured.err
+        assert captured.out == ""
+
+    wrong_version = build(code, metadata.replace("Version: 1.0", "Version: 2.0"))
+    assert verify(wrong_version, frozen_hash) == 2
+    assert "wheel package version differs" in capsys.readouterr().err
+
+    registration["schema_version"] = "oracle-comparison-registration/v1"
+    del registration["evaluator_code_sha256"]
+    atomic_json(registration_path, registration)
+    assert verify(build(code), digest(registration)) == 0
+    assert json.loads(capsys.readouterr().out)["evaluator_code_sha256"] is None
 
 
 @pytest.fixture

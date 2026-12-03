@@ -113,7 +113,7 @@ def demo(*, mode: str = "single") -> dict:
             }
         )
         registration = None
-        if mode in {"compare", "gate"}:
+        if mode in {"compare", "gate", "registration"}:
             extra_rule = TextContains(
                 kind="text-contains", path="handoff.md", needle="records the reviewed samples"
             )
@@ -125,10 +125,12 @@ def demo(*, mode: str = "single") -> dict:
                 author_key=b"public-blind-review-demo-key-v1!",
             )
             challenger = export(Path(work) / "challenger", suite, [revised])
-            if mode == "gate":
+            if mode in {"gate", "registration"}:
                 registration = register_oracle_comparison(
                     (public, private), challenger, plan, OracleComparisonCriteria()
                 )
+                if mode == "registration":
+                    return registration.model_dump(mode="json")
         packet = make_review_packet(public, private, plan)
         if mode == "packet":
             return packet
@@ -233,6 +235,7 @@ if __name__ == "__main__":
     )
     mode.add_argument("--compare", action="store_true", help="compare two artifact scoring rules")
     mode.add_argument("--gate", action="store_true", help="exercise a registered promotion gate")
+    mode.add_argument("--registration", action="store_true", help="export a practice registration")
     mode.add_argument(
         "--external", action="store_true", help="compare with the JSON Schema fixture"
     )

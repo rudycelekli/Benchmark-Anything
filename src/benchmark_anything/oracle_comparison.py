@@ -1,9 +1,11 @@
 """Regrade one frozen blinded panel across two oracle configurations."""
 
 from collections import Counter
-from hashlib import sha256
+from email.parser import BytesHeaderParser
+from hashlib import file_digest, sha256
 from pathlib import Path
 from typing import Annotated, Literal
+from zipfile import BadZipFile, ZipFile
 
 from pydantic import Field, TypeAdapter
 
@@ -56,6 +58,9 @@ Registration = Annotated[
     Field(discriminator="schema_version"),
 ]
 REGISTRATION_ADAPTER = TypeAdapter(Registration)
+MAX_WHEEL_METADATA_BYTES = 1_000_000
+MAX_WHEEL_CODE_BYTES = 16_000_000
+WHEEL_PACKAGE = "benchmark_anything/"
 
 
 def _evaluator_code_sha256() -> str:
@@ -66,6 +71,77 @@ def _evaluator_code_sha256() -> str:
         if file.suffix in {".py", ".html"} and file.is_file()
     }
     return digest(files)
+
+
+def _verify_frozen_registration(registration: Registration, frozen_sha256: str) -> Registration:
+    validated = REGISTRATION_ADAPTER.validate_python(registration.model_dump(mode="python"))
+    if digest(validated) != frozen_sha256:
+        raise ValueError("registration digest differs from the frozen value")
+    return validated
+
+
+def verify_registered_wheel(
+    registration: Registration,
+    registration_sha256: str,
+    wheel: Path,
+    wheel_sha256: str,
+) -> dict:
+    """Check a pinned wheel without installing it or accessing protected study data."""
+    registration = _verify_frozen_registration(registration, registration_sha256)
+    code_sha256 = None
+    with wheel.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != wheel_sha256:
+            raise ValueError("wheel digest differs from the frozen value")
+        stream.seek(0)
+        try:
+            with ZipFile(stream) as archive:
+                entries = archive.infolist()
+                if len({item.filename for item in entries}) != len(entries):
+                    raise ValueError("wheel contains duplicate archive entries")
+                metadata = [
+                    item
+                    for item in entries
+                    if item.filename.count("/") == 1
+                    and item.filename.endswith(".dist-info/METADATA")
+                ]
+                if len(metadata) != 1 or metadata[0].file_size > MAX_WHEEL_METADATA_BYTES:
+                    raise ValueError("wheel must contain one bounded distribution metadata file")
+                headers = BytesHeaderParser().parsebytes(archive.read(metadata[0]))
+                if headers.get_all("Name") != ["benchmark-anything"]:
+                    raise ValueError("wheel distribution is not benchmark-anything")
+                if headers.get_all("Version") != [registration.package_version]:
+                    raise ValueError("wheel package version differs from the frozen registration")
+                if isinstance(registration, OracleComparisonRegistrationV2):
+                    code = [
+                        item
+                        for item in entries
+                        if item.filename.startswith(WHEEL_PACKAGE)
+                        and item.filename.endswith((".py", ".html"))
+                    ]
+                    if not code or sum(item.file_size for item in code) > MAX_WHEEL_CODE_BYTES:
+                        raise ValueError("wheel must contain a bounded evaluator code inventory")
+                    code_sha256 = digest(
+                        {
+                            item.filename.removeprefix(WHEEL_PACKAGE): sha256(
+                                archive.read(item)
+                            ).hexdigest()
+                            for item in code
+                        }
+                    )
+                    if code_sha256 != registration.evaluator_code_sha256:
+                        raise ValueError(
+                            "wheel evaluator code differs from the frozen registration"
+                        )
+        except (BadZipFile, NotImplementedError, RuntimeError) as error:
+            raise ValueError("wheel archive could not be read") from error
+    return {
+        "schema_version": "oracle-wheel-verification/v1",
+        "registration_schema_version": registration.schema_version,
+        "registration_sha256": registration_sha256,
+        "wheel_sha256": wheel_sha256,
+        "package_version": registration.package_version,
+        "evaluator_code_sha256": code_sha256,
+    }
 
 
 def _match_tasks(
@@ -212,9 +288,7 @@ def compare_oracles(
     if (registration is None) != (registration_sha256 is None):
         raise ValueError("registered comparisons require both a registration and its frozen digest")
     if registration is not None:
-        registration = REGISTRATION_ADAPTER.validate_python(registration.model_dump(mode="python"))
-        if digest(registration) != registration_sha256:
-            raise ValueError("registration digest differs from the frozen value")
+        registration = _verify_frozen_registration(registration, registration_sha256)
         expected = _registration_fields(baseline, challenger, plan, registration.criteria)
         if registration.model_dump(
             mode="json", exclude={"schema_version", "evaluator_code_sha256"}

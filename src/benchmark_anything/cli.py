@@ -341,6 +341,14 @@ def _parser() -> argparse.ArgumentParser:
     registration.add_argument("--plan", type=Path, required=True)
     registration.add_argument("--criteria", type=Path, required=True)
 
+    verify_wheel = commands.add_parser(
+        "oracle-verify-wheel", help="verify a registered evaluator wheel before installing it"
+    )
+    verify_wheel.add_argument("wheel", type=Path)
+    verify_wheel.add_argument("--wheel-sha256", required=True)
+    verify_wheel.add_argument("--registration", type=Path, required=True)
+    verify_wheel.add_argument("--registration-sha256", required=True)
+
     external = commands.add_parser(
         "compare-external-oracle", help="pair native and imported grader verdicts"
     )
@@ -691,6 +699,17 @@ def main(argv: list[str] | None = None) -> int:
             from .review_page import validate_ballot
 
             _emit(validate_ballot(args.packet, args.ballot))
+        elif args.command == "oracle-verify-wheel":
+            from .oracle_comparison import REGISTRATION_ADAPTER, verify_registered_wheel
+
+            _emit(
+                verify_registered_wheel(
+                    REGISTRATION_ADAPTER.validate_python(read_json(args.registration)),
+                    args.registration_sha256,
+                    args.wheel,
+                    args.wheel_sha256,
+                )
+            )
         elif args.command in {
             "oracle-review-packet",
             "oracle-sampling-preflight",
