@@ -141,6 +141,52 @@ def compare_regression_reports(
     }
 
 
+def compare_regression_manifests(
+    baseline: RegressionManifest, candidate: RegressionManifest
+) -> dict:
+    """Describe a frozen check revision without loading a workspace or running the evaluator."""
+    baseline = RegressionManifest.model_validate(baseline.model_dump(mode="python"))
+    candidate = RegressionManifest.model_validate(candidate.model_dump(mode="python"))
+
+    def inventory(manifest: RegressionManifest) -> dict:
+        return {
+            check.id: {
+                "task_id": check.task_id,
+                "expected": check.expected,
+                "proposal_sha256": digest(check.changes),
+            }
+            for check in manifest.checks
+        }
+
+    left, right = inventory(baseline), inventory(candidate)
+    added = [{"id": key, **right[key]} for key in sorted(right.keys() - left.keys())]
+    removed = [{"id": key, **left[key]} for key in sorted(left.keys() - right.keys())]
+    modified = []
+    shared = left.keys() & right.keys()
+    for key in sorted(shared):
+        fields = {
+            field: {"before": value, "after": right[key][field]}
+            for field, value in left[key].items()
+            if value != right[key][field]
+        }
+        if fields:
+            modified.append({"id": key, "fields": fields})
+    suite_changed = baseline.suite_sha256 != candidate.suite_sha256
+    return {
+        "schema_version": "evaluator-regression-manifest-comparison/v1",
+        "baseline_manifest_sha256": digest(baseline),
+        "candidate_manifest_sha256": digest(candidate),
+        "baseline_suite_sha256": baseline.suite_sha256,
+        "candidate_suite_sha256": candidate.suite_sha256,
+        "suite_changed": suite_changed,
+        "same_checks": len(shared) - len(modified),
+        "unchanged": not (suite_changed or added or removed or modified),
+        "added": added,
+        "removed": removed,
+        "modified": modified,
+    }
+
+
 def freeze_regression(
     public: PublicBundle, private: PrivateBundle, plan: RegressionPlan
 ) -> tuple[RegressionManifest | None, dict]:

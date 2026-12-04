@@ -145,6 +145,56 @@ def test_manifest_comparison_rejects_consistent_but_incomplete_or_changed_report
         assert error in captured.err
 
 
+def test_manifest_diff_reports_suite_and_check_changes_without_proposals(frozen, tmp_path, capsys):
+    _, _, _, manifest = frozen
+    old, new = (tmp_path / name for name in ("old.json", "new.json"))
+    atomic_json(old, manifest)
+    args = ["compare-regression-manifests", str(old), str(new), "--fail-on-change"]
+
+    candidate = manifest.model_copy(deep=True)
+    candidate.checks.reverse()
+    atomic_json(new, candidate)
+    assert main(args) == 0
+    reordered = json.loads(capsys.readouterr().out)
+    assert reordered["unchanged"] and reordered["same_checks"] == 3
+    assert reordered["baseline_manifest_sha256"] != reordered["candidate_manifest_sha256"]
+
+    candidate.suite_sha256 = "0" * 64
+    atomic_json(new, candidate)
+    assert main(args) == 1
+    suite_only = json.loads(capsys.readouterr().out)
+    assert suite_only["suite_changed"] and suite_only["same_checks"] == 3
+
+    candidate.checks[0].id = "replacement"
+    changed = candidate.checks[-1]
+    changed.task_id = "another-task"
+    changed.expected = "fail"
+    changed.changes = {"actions.json": "private-proposal-content"}
+    atomic_json(new, candidate)
+    assert main(args) == 1
+    output = capsys.readouterr().out
+    assert "private-proposal-content" not in output
+    result = json.loads(output)
+    assert [check["id"] for check in result["added"]] == ["replacement"]
+    assert [check["id"] for check in result["removed"]] == ["malformed"]
+    assert result["modified"] == [
+        {
+            "id": "accepted",
+            "fields": {
+                "task_id": {"before": manifest.checks[0].task_id, "after": "another-task"},
+                "expected": {"before": "pass", "after": "fail"},
+                "proposal_sha256": {
+                    "before": digest(manifest.checks[0].changes),
+                    "after": digest(changed.changes),
+                },
+            },
+        }
+    ]
+    assert result["same_checks"] == 1
+    assert main(args[:-1]) == 0
+    assert json.loads(capsys.readouterr().out) == result
+
+
 @pytest.mark.parametrize("change", ["stale-suite", "unknown-task", "duplicate-proposal"])
 def test_bad_manifests_are_rejected_before_scoring(frozen, monkeypatch, change):
     _, public, private, manifest = frozen

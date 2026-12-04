@@ -381,6 +381,13 @@ def _parser() -> argparse.ArgumentParser:
         "--manifest", type=Path, help="verify both reports against this frozen manifest"
     )
 
+    manifest_diff = commands.add_parser(
+        "compare-regression-manifests", help="review changes to frozen evaluator checks"
+    )
+    manifest_diff.add_argument("baseline", type=Path)
+    manifest_diff.add_argument("candidate", type=Path)
+    manifest_diff.add_argument("--fail-on-change", action="store_true")
+
     reproducibility = commands.add_parser("replay", help="regrade private recorded attempts")
     reproducibility.add_argument("workspace", type=Path)
     reproducibility.add_argument("--run", type=Path, required=True)
@@ -844,6 +851,15 @@ def main(argv: list[str] | None = None) -> int:
             comparison = compare_regression_reports(baseline, reproduction, manifest=manifest)
             _emit(comparison)
             return 0 if comparison["reproduced"] else 1
+        elif args.command == "compare-regression-manifests":
+            from .regression import RegressionManifest, compare_regression_manifests
+
+            comparison = compare_regression_manifests(
+                RegressionManifest.model_validate(read_json(args.baseline)),
+                RegressionManifest.model_validate(read_json(args.candidate)),
+            )
+            _emit(comparison)
+            return int(args.fail_on_change and not comparison["unchanged"])
         elif args.command == "replay":
             public, private = load_workspace(args.workspace)
             run_record = Run.model_validate(read_json(args.run))

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Review added, removed, and modified evaluator checks between two frozen regression manifests.
 - Verify that two CI reports cover the original frozen regression manifest before comparing verdicts.
 - Probe whether equivalent JSON object-key order changes evaluator verdicts.
 - Verify a frozen evaluator wheel against its comparison registration before installation.

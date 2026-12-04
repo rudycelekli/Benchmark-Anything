@@ -128,6 +128,24 @@ manifest bound to another suite. Point the command at the same frozen workspace 
 CI run to test software changes against the same scoring policy. To compare two intentionally
 different scoring policies on the same labeled submissions, use `compare-oracles`.
 
+### Review a manifest revision
+
+Compare two frozen manifests before adopting a revision in CI. The comparison lists
+added and removed check IDs, changes to task IDs, expected verdicts and proposal
+digests, and whether the suite binding changed. A row reorder changes the manifest
+digest but leaves the check inventory unchanged. A renamed check appears as a removal
+and an addition.
+
+```sh
+benchmark-anything compare-regression-manifests frozen.json candidate.json > changes.json
+benchmark-anything compare-regression-manifests frozen.json candidate.json --fail-on-change
+```
+
+The command reads only the manifests and emits digests and check metadata.
+`--fail-on-change` returns `1` when the suite binding or a check changes. Invalid
+inputs return `2`. Keep reports with the evaluator when check IDs or expectations
+are sensitive.
+
 ### Use the GitHub Action
 
 For a first run without supplying any files, copy the

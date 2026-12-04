@@ -151,6 +151,12 @@ jobs:
           row = next(row for row in manifest["checks"] if row["id"] == "duplicate-update")
           row["expected"] = "pass"
           (directory / "drift.json").write_text(json.dumps(manifest))
+      - name: Review the deliberate manifest change
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          uv run --no-sync benchmark-anything compare-regression-manifests \
+            evaluator-ci-fixture/frozen.json evaluator-ci-fixture/drift.json > manifest-diff.json
+          jq -e '(.suite_changed | not) and .same_checks == 5 and .modified == [{"id":"duplicate-update","fields":{"expected":{"before":"fail","after":"pass"}}}]' manifest-diff.json
       - name: Verify the action rejects a changed verdict
         id: drift
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
