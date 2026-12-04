@@ -193,12 +193,15 @@ package or Action commit, dependency lock digest, Python version and OS for each
 Compare the two JSON reports once the operator has run the same manifest independently.
 
 ```sh
-benchmark-anything compare-regression-reports baseline.json reproduction.json > parity.json
+benchmark-anything compare-regression-reports baseline.json reproduction.json \
+  --manifest frozen.json > parity.json
 ```
 
 Exit `0` means every actual verdict matched, including any repeated failure to meet an
 expectation. Exit `1` means a verdict changed. Exit `2` means malformed evidence or different
-frozen inputs. The comparison requires the same suite and manifest digests, full check
-coverage and matching proposal digests and expectations. It records both report digests and
-package versions. This check compares supplied evidence. Operator identity, environment
-provenance and approval to disclose reports still come from the study record.
+frozen inputs. With `--manifest`, the command checks the supplied manifest digest and
+verifies that every frozen check appears in both reports with its original task, proposal
+digest, and expected verdict. The receipt then includes `manifest_verified: true`.
+Without the manifest, the command compares the check inventory claimed in the reports.
+Both modes record report digests and package versions. Operator identity, environment
+provenance and disclosure approval come from the study record.

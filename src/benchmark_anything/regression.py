@@ -79,8 +79,13 @@ class RegressionReport(Contract):
         return self
 
 
-def compare_regression_reports(baseline: RegressionReport, reproduction: RegressionReport) -> dict:
-    """Check verdict parity between two reports claiming the same frozen inputs."""
+def compare_regression_reports(
+    baseline: RegressionReport,
+    reproduction: RegressionReport,
+    *,
+    manifest: RegressionManifest | None = None,
+) -> dict:
+    """Check verdict parity and optionally verify coverage against the original manifest."""
     baseline = RegressionReport.model_validate(baseline.model_dump(mode="python"))
     reproduction = RegressionReport.model_validate(reproduction.model_dump(mode="python"))
     if (baseline.suite_sha256, baseline.manifest_sha256) != (
@@ -92,6 +97,25 @@ def compare_regression_reports(baseline: RegressionReport, reproduction: Regress
     right = {row.id: row for row in reproduction.outcomes}
     if left.keys() != right.keys():
         raise ValueError("regression reports cover different checks")
+    if manifest is not None:
+        manifest = RegressionManifest.model_validate(manifest.model_dump(mode="python"))
+        if (manifest.suite_sha256, digest(manifest)) != (
+            baseline.suite_sha256,
+            baseline.manifest_sha256,
+        ):
+            raise ValueError(
+                "regression reports do not match the supplied manifest or suite digest"
+            )
+        if left.keys() != {check.id for check in manifest.checks}:
+            raise ValueError("regression reports do not cover every check in the supplied manifest")
+        for check in manifest.checks:
+            outcome = left[check.id]
+            if (outcome.task_id, outcome.proposal_sha256, outcome.expected) != (
+                check.task_id,
+                digest(check.changes),
+                check.expected,
+            ):
+                raise ValueError("regression report inputs disagree with the supplied manifest")
     differences = []
     for identifier in sorted(left):
         a, b = left[identifier], right[identifier]
@@ -113,6 +137,7 @@ def compare_regression_reports(baseline: RegressionReport, reproduction: Regress
         "same_verdicts": len(left) - len(differences),
         "reproduced": not differences,
         "differences": differences,
+        **({"manifest_verified": True} if manifest is not None else {}),
     }
 
 

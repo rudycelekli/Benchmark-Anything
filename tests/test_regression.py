@@ -110,6 +110,41 @@ def test_report_comparison_rejects_incompatible_or_inconsistent_inputs(frozen, t
     assert main(["compare-regression-reports", str(baseline), str(reproduction)]) == 2
 
 
+def test_manifest_comparison_rejects_consistent_but_incomplete_or_changed_reports(
+    frozen, tmp_path, capsys
+):
+    _, public, private, manifest = frozen
+    report = regression.check_regressions(public, private, manifest)
+    baseline, reproduction, manifest_file = (
+        tmp_path / name for name in ("baseline.json", "reproduction.json", "frozen.json")
+    )
+    atomic_json(manifest_file, manifest)
+    atomic_json(baseline, report)
+    atomic_json(reproduction, report)
+    args = ["compare-regression-reports", str(baseline), str(reproduction)]
+    verified = [*args, "--manifest", str(manifest_file)]
+    assert main(verified) == 0
+    assert json.loads(capsys.readouterr().out)["manifest_verified"] is True
+
+    incomplete = {**report, "outcomes": report["outcomes"][:-1], "checked": 2, "matched": 2}
+    changed = deepcopy(report)
+    changed["outcomes"][-1]["proposal_sha256"] = "0" * 64
+    stale = {**report, "manifest_sha256": "0" * 64}
+    for modified, error in [
+        (incomplete, "do not cover every check"),
+        (changed, "inputs disagree"),
+        (stale, "do not match the supplied manifest"),
+    ]:
+        atomic_json(baseline, modified)
+        atomic_json(reproduction, modified)
+        assert main(args) == 0
+        assert "manifest_verified" not in json.loads(capsys.readouterr().out)
+        assert main(verified) == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert error in captured.err
+
+
 @pytest.mark.parametrize("change", ["stale-suite", "unknown-task", "duplicate-proposal"])
 def test_bad_manifests_are_rejected_before_scoring(frozen, monkeypatch, change):
     _, public, private, manifest = frozen

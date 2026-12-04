@@ -136,8 +136,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: |
           uv run --no-sync benchmark-anything compare-regression-reports \
-            evaluator-ci-fixture/source-report.json evaluator-ci-fixture/action-report.json > parity.json
-          jq -e '.reproduced and .checked == 6 and .same_verdicts == 6 and .baseline_report_sha256 == .reproduction_report_sha256' parity.json
+            evaluator-ci-fixture/source-report.json evaluator-ci-fixture/action-report.json \
+            --manifest evaluator-ci-fixture/frozen.json > parity.json
+          jq -e '.manifest_verified and .reproduced and .checked == 6 and .same_verdicts == 6 and .baseline_report_sha256 == .reproduction_report_sha256' parity.json
       - name: Prepare one deliberate verdict drift
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         shell: python
