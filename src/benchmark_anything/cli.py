@@ -241,12 +241,13 @@ def _parser() -> argparse.ArgumentParser:
     verifier.add_argument("--task", required=True)
     verifier.add_argument("--proposal", required=True, type=Path)
     probe = commands.add_parser(
-        "probe-json-layout", help="detect evaluator sensitivity to JSON whitespace"
+        "probe-json-layout", help="detect evaluator sensitivity to JSON whitespace and key order"
     )
     probe.add_argument("workspace", type=Path)
     probe.add_argument("--task", required=True)
     probe.add_argument("--proposal", required=True, type=Path)
     probe.add_argument("--json-path", dest="json_paths", action="append", required=True)
+    probe.add_argument("--include-key-order", action="store_true")
     probe.add_argument("--fail-on-flip", action="store_true")
     trace = commands.add_parser(
         "trace-state", help="inspect a stateflow verdict and simulated events"
@@ -640,7 +641,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "probe-json-layout":
                 from .oracle_probe import probe_json_layout
 
-                report = probe_json_layout(case, attempt.changes, args.json_paths)
+                report = probe_json_layout(
+                    case, attempt.changes, args.json_paths, include_key_order=args.include_key_order
+                )
                 _emit(report)
                 return int(args.fail_on_flip and report["acceptance_flips"] > 0)
             status, detail = judge(case.task, case.private.oracle, attempt)

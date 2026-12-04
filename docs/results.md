@@ -107,3 +107,17 @@ It withheld the independent-candidate confidence bounds and reported the repeate
 groups. Separate tests exercise shared sources, templates and rules across different
 tasks. Distinct groups with resolved labels retain the independently declared interval.
 [Reproducible contract tests](../tests/test_oracle_study.py)
+
+## JSON layout development check
+
+Both graders accepted the original index for a synthetic archive-and-index task. The probe
+then changed the index three ways while preserving its JSON values.
+
+| Grader | Spaced JSON | CRLF layout | Reversed object keys |
+| --- | --- | --- | --- |
+| Byte-exact equality | Reject | Reject | Reject |
+| Parsed JSON equality | Accept | Accept | Accept |
+
+Reproduce with `python scripts/demo_oracle_probe.py --include-key-order`. These three
+variants exercise one fixture and measure sensitivity to representation on that fixture.
+[Probe and report guide](benchmark-validity.md#check-a-grader-for-sensitivity-to-json-layout)

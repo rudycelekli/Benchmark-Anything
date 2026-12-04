@@ -31,6 +31,21 @@ def test_layout_variants_preserve_escapes_decimal_lexemes_and_array_order():
         assert json_layout_variants(text)["compact"] == source
 
 
+def test_reverse_key_order_keeps_non_member_bytes_and_nested_array_order():
+    source = ' { "a" : [{ "z": -0.00,  "x": 1.230000000000000000000001e-50 }, {}],\n "b": [] }\t'
+    expected = ' { "b": [],\n "a" : [{ "x": 1.230000000000000000000001e-50,  "z": -0.00 }, {}] }\t'
+    reversed_keys = json_layout_variants(source, include_key_order=True)["reverse-object-keys"]
+    assert reversed_keys == expected
+    assert parse_numeric_json(reversed_keys) == parse_numeric_json(source)
+    for unchanged in ("null", ' [ {} , { "only": 1 } ] '):
+        assert (
+            json_layout_variants(unchanged, include_key_order=True)["reverse-object-keys"]
+            == unchanged
+        )
+    with pytest.raises(ValueError):
+        json_layout_variants(r'{"key":0,"k\u0065y":1}', include_key_order=True)
+
+
 def test_layout_flips_both_directions_and_ignores_identical_variants():
     strict = _aggregation(structural=False)
     changes = strict.private.witness.changes
@@ -90,3 +105,12 @@ def test_layout_cli_emits_evidence_and_can_fail_on_flips(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == result
     assert len({row["changes_sha256"] for row in result["outcomes"]}) == 2
     assert all("changes" not in row for row in result["outcomes"])
+    assert main([*args, "--include-key-order", "--fail-on-flip"]) == 1
+    extended = json.loads(capsys.readouterr().out)
+    assert extended["schema_version"] == "json-layout-probe/v2"
+    reordered = next(row for row in extended["outcomes"] if row["variant"] == "reverse-object-keys")
+    assert reordered["acceptance_flipped"]
+    structural = _aggregation()
+    assert not probe_json_layout(
+        structural, case.private.witness.changes, ["summary.json"], include_key_order=True
+    )["acceptance_flips"]

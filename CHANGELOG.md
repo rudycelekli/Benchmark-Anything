@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Probe whether equivalent JSON object-key order changes evaluator verdicts.
 - Verify a frozen evaluator wheel against its comparison registration before installation.
 - Validate a returned blind ballot or adjudication against its packet offline and emit a receipt.
 

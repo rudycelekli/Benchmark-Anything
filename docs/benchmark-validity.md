@@ -279,12 +279,22 @@ The report binds the task and proposals by digest, gives the original and varian
 and records variants skipped under the task's output budget. Skips make coverage partial.
 `--fail-on-flip` exits nonzero when a variant crosses the acceptance boundary.
 
+Add `--include-key-order` to reverse member order in each JSON object, including objects
+inside arrays. This variant preserves array element order, original string and number
+spellings, and separator whitespace. Inputs with duplicate decoded keys are rejected.
+Objects with fewer than two members create no change on their own. Reports with this
+option use `json-layout-probe/v2`.
+
 The demo compares two scorers on the same archive-and-index task and proposal. The
 byte-exact scorer rejected both whitespace variants. The structural scorer accepted both.
 The task asks for a JSON object and specifies bytes only for the archived text file. This
 makes a layout flip actionable. A task whose visible requirements specify a canonical byte
 format can legitimately produce flips. The probe is a diagnostic over these transformations
 and provides no population error estimate.
+
+Run `python scripts/demo_oracle_probe.py --include-key-order` for a two-key index.
+The byte-exact grader rejected the reordered index and both whitespace variants.
+The structural grader accepted all three. Both accepted the original submission.
 
 ## Next qualification gate
 
