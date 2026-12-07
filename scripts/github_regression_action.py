@@ -5,10 +5,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+def _write_report(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as stream:
+        stream.write(data)
 
 
 def main() -> int:
@@ -18,6 +25,12 @@ def main() -> int:
     report = Path(os.environ["BA_REGRESSION_REPORT"])
     if report.exists() or report.is_symlink():
         raise ValueError("report destination already exists")
+    baseline_input = os.environ.get("BA_REGRESSION_BASELINE")
+    baseline = Path(baseline_input).resolve(strict=True) if baseline_input else None
+    if baseline is not None:
+        diff = Path(os.environ["BA_REGRESSION_MANIFEST_DIFF"])
+        if diff.exists() or diff.is_symlink() or diff.resolve() == report.resolve():
+            raise ValueError("manifest diff requires a new path distinct from the verdict report")
     wheel = os.environ.get("BA_REGRESSION_WHEEL")
     package = Path(wheel).resolve(strict=True) if wheel else root
     if wheel and (package.suffix != ".whl" or not package.is_file()):
@@ -26,7 +39,12 @@ def main() -> int:
     runtime_lock = root / "scripts" / "action-runtime.txt"
     lock_digest = hashlib.sha256(runtime_lock.read_bytes()).hexdigest()
     with TemporaryDirectory(prefix="benchmark-action-") as temporary:
-        env = Path(temporary) / "venv"
+        scratch = Path(temporary)
+        env = scratch / "venv"
+        if baseline is not None:
+            # Grade the same candidate bytes that passed the manifest comparison.
+            baseline = Path(shutil.copyfile(baseline, scratch / "baseline.json"))
+            manifest = Path(shutil.copyfile(manifest, scratch / "candidate.json"))
         subprocess.run([sys.executable, "-m", "venv", str(env)], check=True, timeout=120)
         python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         pip = [str(python), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check"]
@@ -44,18 +62,36 @@ def main() -> int:
             timeout=180,
         )
         subprocess.run([*pip, "check"], check=True, timeout=30)
+        cli = [str(python), "-I", "-m", "benchmark_anything"]
+        if baseline is not None:
+            comparison = subprocess.run(
+                [
+                    *cli,
+                    "compare-regression-manifests",
+                    str(baseline),
+                    str(manifest),
+                    "--fail-on-change",
+                ],
+                cwd=scratch,
+                stdout=subprocess.PIPE,
+                check=False,
+                timeout=120,
+            )
+            if comparison.returncode in (0, 1):
+                _write_report(diff, comparison.stdout)
+            if comparison.returncode:
+                if comparison.returncode == 1:
+                    print("Frozen manifest changed. See the manifest diff report.")
+                return comparison.returncode
         process = subprocess.run(
             [
-                str(python),
-                "-I",
-                "-m",
-                "benchmark_anything",
+                *cli,
                 "check-regression",
                 str(workspace),
                 "--manifest",
                 str(manifest),
             ],
-            cwd=temporary,
+            cwd=scratch,
             stdout=subprocess.PIPE,
             check=False,
             timeout=120,
@@ -64,9 +100,7 @@ def main() -> int:
         return process.returncode
 
     result = json.loads(process.stdout)
-    report.parent.mkdir(parents=True, exist_ok=True)
-    with report.open("xb") as stream:
-        stream.write(process.stdout)
+    _write_report(report, process.stdout)
 
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         output.write(

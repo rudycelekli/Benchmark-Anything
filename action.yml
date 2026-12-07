@@ -10,6 +10,11 @@ inputs:
   report-path:
     description: New file path for the JSON report, including on verdict drift.
     default: benchmark-regression.json
+  baseline-manifest:
+    description: Optional approved frozen manifest. Stop before grading if any check or the suite binding changes.
+  manifest-diff-path:
+    description: New file path for the manifest comparison when baseline-manifest is supplied.
+    default: benchmark-regression-manifest-diff.json
   wheel-path:
     description: Optional trusted local wheel to test instead of the pinned action source.
 outputs:
@@ -36,6 +41,8 @@ runs:
         BA_REGRESSION_WORKSPACE: ${{ inputs.workspace }}
         BA_REGRESSION_MANIFEST: ${{ inputs.manifest }}
         BA_REGRESSION_REPORT: ${{ inputs.report-path }}
+        BA_REGRESSION_BASELINE: ${{ inputs.baseline-manifest }}
+        BA_REGRESSION_MANIFEST_DIFF: ${{ inputs.manifest-diff-path }}
         BA_REGRESSION_WHEEL: ${{ inputs.wheel-path }}
       run: |
         import os

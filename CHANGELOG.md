@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Optionally guard a frozen manifest in the GitHub Action and retain the diff when a revision is blocked.
 - Review added, removed, and modified evaluator checks between two frozen regression manifests.
 - Verify that two CI reports cover the original frozen regression manifest before comparing verdicts.
 - Probe whether equivalent JSON object-key order changes evaluator verdicts.

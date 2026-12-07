@@ -200,6 +200,23 @@ wheel's dependency requirements conflict with the lock. It writes the report bef
 on a verdict mismatch. Outputs include checked and matched counts, the pass flag, and the
 runtime dependency lock digest. Keep reports with protected task IDs in authorized storage.
 
+### Guard an approved manifest in CI
+
+On an Action revision that supports the manifest guard, provide a `baseline-manifest`
+from an approved revision or an access-controlled artifact. Keep it independent of
+the candidate revision so that a proposed change cannot update both inputs.
+Add these inputs to the Action's `with` block alongside the candidate `manifest`.
+
+```yaml
+baseline-manifest: evaluator/approved/frozen.json
+manifest-diff-path: evaluator/manifest-diff.json
+```
+
+The Action writes the manifest diff to a new file and stops before grading if a
+check or suite binding changed. A row reorder alone passes. When the comparison
+passes, grading uses the same candidate snapshot and writes its normal verdict
+report. Omitting `baseline-manifest` runs the regular verdict check.
+
 The [package workflow](../.github/workflows/ci.yml) uses this action on its clean wheels,
 compares source and wheel verdicts, and verifies that a deliberately changed verdict fails
 the action and retains the report.

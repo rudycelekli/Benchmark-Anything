@@ -131,10 +131,13 @@ jobs:
         with:
           workspace: evaluator-ci-fixture/workspace
           manifest: evaluator-ci-fixture/frozen.json
+          baseline-manifest: evaluator-ci-fixture/manifest.json
+          manifest-diff-path: evaluator-ci-fixture/source-manifest-diff.json
           report-path: evaluator-ci-fixture/source-report.json
       - name: Compare source and wheel verdicts
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: |
+          jq -e '.unchanged and .same_checks == 6' evaluator-ci-fixture/source-manifest-diff.json
           uv run --no-sync benchmark-anything compare-regression-reports \
             evaluator-ci-fixture/source-report.json evaluator-ci-fixture/action-report.json \
             --manifest evaluator-ci-fixture/frozen.json > parity.json
@@ -151,12 +154,26 @@ jobs:
           row = next(row for row in manifest["checks"] if row["id"] == "duplicate-update")
           row["expected"] = "pass"
           (directory / "drift.json").write_text(json.dumps(manifest))
-      - name: Review the deliberate manifest change
+      - name: Verify the manifest guard rejects a changed expectation
+        id: manifest-change
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        continue-on-error: true
+        uses: ./
+        with:
+          workspace: evaluator-ci-fixture/workspace
+          manifest: evaluator-ci-fixture/drift.json
+          baseline-manifest: evaluator-ci-fixture/frozen.json
+          manifest-diff-path: evaluator-ci-fixture/drift-manifest-diff.json
+          wheel-path: ${{ steps.build-receipt.outputs.wheel }}
+          report-path: evaluator-ci-fixture/guarded-verdicts.json
+      - name: Confirm the guard retained the diff and stopped before grading
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        env:
+          BA_GUARD_OUTCOME: ${{ steps.manifest-change.outcome }}
         run: |
-          uv run --no-sync benchmark-anything compare-regression-manifests \
-            evaluator-ci-fixture/frozen.json evaluator-ci-fixture/drift.json > manifest-diff.json
-          jq -e '(.suite_changed | not) and .same_checks == 5 and .modified == [{"id":"duplicate-update","fields":{"expected":{"before":"fail","after":"pass"}}}]' manifest-diff.json
+          test "$BA_GUARD_OUTCOME" = failure
+          test ! -e evaluator-ci-fixture/guarded-verdicts.json
+          jq -e '(.unchanged | not) and .same_checks == 5 and .modified == [{"id":"duplicate-update","fields":{"expected":{"before":"fail","after":"pass"}}}]' evaluator-ci-fixture/drift-manifest-diff.json
       - name: Verify the action rejects a changed verdict
         id: drift
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
