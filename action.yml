@@ -17,6 +17,8 @@ inputs:
     default: benchmark-regression-manifest-diff.json
   wheel-path:
     description: Optional trusted local wheel to test instead of the pinned action source.
+  wheel-sha256:
+    description: Optional expected SHA-256 of the local wheel. The action checks it before installation.
 outputs:
   passed:
     description: Whether every expected verdict matched.
@@ -30,6 +32,9 @@ outputs:
   runtime-lock-sha256:
     description: SHA-256 of the runtime dependency lock used by the action.
     value: ${{ steps.regression.outputs.runtime-lock-sha256 }}
+  tested-wheel-sha256:
+    description: SHA-256 of the installed wheel when the action produces a verdict report in wheel mode.
+    value: ${{ steps.regression.outputs.tested-wheel-sha256 }}
 runs:
   using: composite
   steps:
@@ -44,6 +49,7 @@ runs:
         BA_REGRESSION_BASELINE: ${{ inputs.baseline-manifest }}
         BA_REGRESSION_MANIFEST_DIFF: ${{ inputs.manifest-diff-path }}
         BA_REGRESSION_WHEEL: ${{ inputs.wheel-path }}
+        BA_REGRESSION_WHEEL_SHA256: ${{ inputs.wheel-sha256 }}
       run: |
         import os
         import runpy

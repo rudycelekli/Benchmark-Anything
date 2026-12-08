@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pin evaluator wheels by SHA-256 in the GitHub Action and record the installed wheel's digest.
 - Optionally guard a frozen manifest in the GitHub Action and retain the diff when a revision is blocked.
 - Review added, removed, and modified evaluator checks between two frozen regression manifests.
 - Verify that two CI reports cover the original frozen regression manifest before comparing verdicts.

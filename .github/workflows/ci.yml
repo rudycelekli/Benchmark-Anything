@@ -99,6 +99,7 @@ jobs:
           assert receipt["evaluator_code_sha256"] == record["evaluator_code_sha256"]
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as outputs:
               outputs.write(f"wheel={wheel.as_posix()}\n")
+              outputs.write(f"wheel-sha256={wheel_sha256}\n")
       - name: Freeze reviewed expected verdicts
         run: uv run --no-sync benchmark-anything freeze-regression evaluator-ci-fixture/workspace --plan evaluator-ci-fixture/plan.json --out evaluator-ci-fixture/frozen.json
       - name: Dogfood the evaluator regression action
@@ -108,6 +109,7 @@ jobs:
           workspace: evaluator-ci-fixture/workspace
           manifest: evaluator-ci-fixture/frozen.json
           wheel-path: ${{ steps.build-receipt.outputs.wheel }}
+          wheel-sha256: ${{ steps.build-receipt.outputs.wheel-sha256 }}
           report-path: evaluator-ci-fixture/action-report.json
       - name: Verify the action outputs
         shell: python
@@ -116,6 +118,8 @@ jobs:
           BA_MATCHED: ${{ steps.regression.outputs.matched }}
           BA_PASSED: ${{ steps.regression.outputs.passed }}
           BA_RUNTIME_LOCK: ${{ steps.regression.outputs.runtime-lock-sha256 }}
+          BA_TESTED_WHEEL: ${{ steps.regression.outputs.tested-wheel-sha256 }}
+          BA_EXPECTED_WHEEL: ${{ steps.build-receipt.outputs.wheel-sha256 }}
         run: |
           import hashlib
           import os
@@ -124,6 +128,25 @@ jobs:
           assert os.environ["BA_CHECKED"] == os.environ["BA_MATCHED"] == "6"
           assert os.environ["BA_PASSED"] == "true"
           assert os.environ["BA_RUNTIME_LOCK"] == hashlib.sha256(Path("scripts/action-runtime.txt").read_bytes()).hexdigest()
+          assert os.environ["BA_TESTED_WHEEL"] == os.environ["BA_EXPECTED_WHEEL"]
+      - name: Reject a wheel with an incorrect digest
+        id: wheel-digest-mismatch
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        continue-on-error: true
+        uses: ./
+        with:
+          workspace: evaluator-ci-fixture/workspace
+          manifest: evaluator-ci-fixture/frozen.json
+          wheel-path: ${{ steps.build-receipt.outputs.wheel }}
+          wheel-sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+          report-path: evaluator-ci-fixture/wrong-wheel-report.json
+      - name: Confirm the wrong wheel produced no verdict report
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        env:
+          BA_WHEEL_OUTCOME: ${{ steps.wheel-digest-mismatch.outcome }}
+        run: |
+          test "$BA_WHEEL_OUTCOME" = failure
+          test ! -e evaluator-ci-fixture/wrong-wheel-report.json
       - name: Check the default source install
         id: source-regression
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,15 +33,30 @@ def main() -> int:
         if diff.exists() or diff.is_symlink() or diff.resolve() == report.resolve():
             raise ValueError("manifest diff requires a new path distinct from the verdict report")
     wheel = os.environ.get("BA_REGRESSION_WHEEL")
+    expected_wheel_digest = os.environ.get("BA_REGRESSION_WHEEL_SHA256", "")
+    if expected_wheel_digest and (
+        not wheel or not re.fullmatch(r"[a-fA-F0-9]{64}", expected_wheel_digest)
+    ):
+        raise ValueError("wheel-sha256 requires wheel-path and a 64-digit hexadecimal SHA-256")
     package = Path(wheel).resolve(strict=True) if wheel else root
     if wheel and (package.suffix != ".whl" or not package.is_file()):
         raise ValueError("wheel-path must be a local wheel file")
 
     runtime_lock = root / "scripts" / "action-runtime.txt"
     lock_digest = hashlib.sha256(runtime_lock.read_bytes()).hexdigest()
+    tested_wheel_digest = None
     with TemporaryDirectory(prefix="benchmark-action-") as temporary:
         scratch = Path(temporary)
         env = scratch / "venv"
+        if wheel:
+            # Install only the private snapshot whose digest the action measured.
+            wheel_dir = scratch / "wheel"
+            wheel_dir.mkdir()
+            package = Path(shutil.copyfile(package, wheel_dir / package.name))
+            with package.open("rb") as stream:
+                tested_wheel_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if expected_wheel_digest and tested_wheel_digest != expected_wheel_digest.lower():
+                raise ValueError("wheel SHA-256 differs from wheel-sha256")
         if baseline is not None:
             # Grade the same candidate bytes that passed the manifest comparison.
             baseline = Path(shutil.copyfile(baseline, scratch / "baseline.json"))
@@ -109,6 +125,8 @@ def main() -> int:
             f"matched={result['matched']}\n"
             f"runtime-lock-sha256={lock_digest}\n"
         )
+        if tested_wheel_digest is not None:
+            output.write(f"tested-wheel-sha256={tested_wheel_digest}\n")
     print(f"Evaluator checks matched {result['matched']}/{result['checked']}")
     return process.returncode
 

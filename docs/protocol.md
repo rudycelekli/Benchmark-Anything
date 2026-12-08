@@ -195,8 +195,11 @@ run it on the events your team uses for trusted evaluator changes.
 Pin the action to a verified commit for production workflows. It builds and installs the
 package from that revision in an isolated Python environment with hash-checked build and
 runtime dependencies. Set `wheel-path` to a trusted local wheel to test a candidate distribution
-against the same locked runtime dependencies. The action stops before grading if the
-wheel's dependency requirements conflict with the lock. It writes the report before failing
+against the same locked runtime dependencies. With an Action revision that supports it,
+set `wheel-sha256` to the digest from your approved artifact record. The Action hashes a
+private copy before installation and rejects mismatches. A wheel-based verdict run
+exposes the measured hash as `tested-wheel-sha256`. The Action stops before grading if
+the wheel's dependency requirements conflict with the lock. It writes the report before failing
 on a verdict mismatch. Outputs include checked and matched counts, the pass flag, and the
 runtime dependency lock digest. Keep reports with protected task IDs in authorized storage.
 
